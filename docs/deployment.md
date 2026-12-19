@@ -371,40 +371,44 @@ catalog adds only these six entries while preserving existing providers,
 credentials, and Antigravity configuration; it is not a wholesale import of
 the generated pool catalog.
 
-#### November 2, 2026 live-pool catalog review
+#### December 19, 2026 live-pool catalog review
 
-The live pool Operator API reported 237 models in its full catalog and 173
-Pi-compatible entries across 12 providers. This is a capability inventory, not
-a deployment policy: it includes aliases, incomplete metadata, and routes that
-are configured but temporarily unavailable. The generated export must therefore
-be reviewed rather than copied wholesale.
+The live pool Operator API reported 225 catalog entries across 14 providers.
+This is a capability inventory, not a deployment policy: it includes aliases,
+incomplete metadata, unavailable subscription routes, embeddings, and models
+with modalities Pi does not support. The generated export must therefore be
+reviewed rather than copied wholesale.
 
-The reviewed deployment metadata changes from this refresh are:
+This refresh adds a deliberately small set of current, general-purpose routes to
+`enabledModels`:
 
-- `codex/gpt-6.1-sol`: 272,000 → 500,000 context tokens;
-- `kimi/kimi-for-coding`: 262,144 → 1,048,576 context tokens.
+- `codex/gpt-6.1-terra`;
+- `codex/gpt-6.2-sol` and `codex/gpt-6.2-astra`;
+- `codex/gpt-6.3-astra`;
+- `kimi/k3.1-pro` and `kimi/k3.1-pro-highspeed`; and
+- `zai/glm-5.4`.
 
-The pool also reports newer Antigravity, Kimi, OpenCode, and Mistral entries.
-They remain deferred until each candidate has complete Pi metadata and passes
-both the isolated text and tool-result canaries above. In particular, the new
-Kimi 3.1 entries omit a maximum-output value in the generated Pi export, and
-several OpenCode entries omit both context and output limits. These are not
-sufficiently specified for activation.
+The existing `gpt-5.6-sol` default and subagent assignments remain unchanged.
+`gpt-6.2-sol` is the eventual default candidate, but it is not promoted until
+its text and tool-result canaries pass in the deployed Pi version. Astra remains
+a deliberate high-end choice, not a default. The 1M Astra routes,
+`gpt-reserve`, and `codex-auto-review` are intentionally excluded because they
+are expensive or special-purpose.
 
-The live pool currently reports zero `available_now` routes for both
-`pool-mistral` and `pool-mistral-vibe`, despite their configured model entries.
-The existing six curated Mistral references remain registered for deliberate
-selection, but no additional Mistral routes are enabled and none is promoted to
-default or fallback routing. Availability is transient and is not represented
-in Pi's model schema; revalidate supply and rerun the canaries before relying on
-these routes.
+The catalog currently reports zero available Antigravity, Claude, Mistral, and
+Mistral Vibe routes. New Gemini 4 and Claude entries are therefore not enabled.
+MiniMax M4, SubQ, and the large OpenCode Go expansion are also deferred. The
+M4 catalog entry currently routes to an OpenCode Go backend that rejects it, and
+the other families require a separate provider/transport review rather than
+bulk import. Availability is
+transient and is not represented in Pi's model schema; revalidate supply and
+rerun the canaries before relying on any route.
 
-This review changes metadata only. It does not change the default model,
-subagent assignments, provider credentials, or the curated `enabledModels`
-policy. The deployment-owned `runtime/secrets/models.json` remains the active
-catalog and must be replaced atomically during a quiescent deployment after
+The deployment-owned `runtime/secrets/models.json` remains the active catalog.
+It must be refreshed and replaced atomically during a quiescent deployment after
 validation; it is intentionally ignored by Git and is never generated into a
-pull request.
+pull request. Provider credentials are preserved rather than rotated by this
+refresh.
 
 #### OpenAI Chat Completions compatibility
 
