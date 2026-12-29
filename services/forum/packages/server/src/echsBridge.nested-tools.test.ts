@@ -76,6 +76,9 @@ describe('ECHS nested tool trace ingestion', () => {
       reasoningCheckpoints: [],
     });
 
+    (bridge as any).handleEvent('conversation-1', { event: 'turn_started', data: { turn_id: 'turn-1' } });
+    expect(bridge.getActiveTrace(topic.id, true)).toEqual({ turnId: 'turn-1', toolStarts: [], reasoning: '' });
+
     const startRoot = {
       event: 'item_started',
       data: {
@@ -193,5 +196,19 @@ describe('ECHS nested tool trace ingestion', () => {
       .filter((event) => event.type === 'tool_run' && event.data.callId === 'root-call');
     expect(rootUpdates.at(-1)?.data.nestedCalls?.complete).toBe(true);
     expect(latestChild?.parentCallId).toBe('root-call');
+    expect(stateEvents.at(-1)?.data.currentPlan).toBeNull();
+    const toolStarts = [root, child].map(({ id }) => ({ id, reasoningOffset: 0 }));
+    expect(stateEvents.at(-1)?.data.activeTrace).toEqual({ turnId: 'turn-1', toolStarts });
+    expect(bridge.getActiveTrace(topic.id, true)).toEqual({ turnId: 'turn-1', toolStarts, reasoning: '' });
+
+    (bridge as any).handleEvent('conversation-1', { event: 'reasoning_delta', data: { delta: 'After the tools' } });
+    expect(bridge.getActiveTrace(topic.id, true)).toEqual({
+      turnId: 'turn-1',
+      toolStarts,
+      reasoning: 'After the tools',
+    });
+    (bridge as any).handleEvent('conversation-1', { event: 'turn_started', data: { turn_id: 'turn-2' } });
+    expect(bridge.getActiveTrace(topic.id, true)).toEqual({ turnId: 'turn-2', toolStarts: [], reasoning: '' });
+    expect(store.listAllToolRunsBySession(session.id)).toHaveLength(2);
   });
 });

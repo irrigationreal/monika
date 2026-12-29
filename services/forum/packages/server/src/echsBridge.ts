@@ -20,7 +20,7 @@ import {
 import { buildTtsStoragePath, generateTtsMp3 } from './tts';
 import { truncateText } from './utils/automation';
 
-import type { RobotStopResultDto } from '@irrigationreal/codex-forum-contracts';
+import type { RobotStateDto, RobotStopResultDto } from '@irrigationreal/codex-forum-contracts';
 import type {
   MessageTamperContext,
   MessageTamperLayer,
@@ -366,7 +366,10 @@ export interface EchsBridgeConfig {
   maxPostChars?: number;
 }
 
+const RECENT_TOOL_LIMIT = 20;
+
 interface ThreadContext {
+  activeTrace?: Required<NonNullable<RobotStateDto['activeTrace']>>;
   topicId: string;
   sessionId: string;
   activeThreadId: string | null;
@@ -877,6 +880,22 @@ export class EchsBridge {
   async isThreadLoaded(threadId: string): Promise<boolean> {
     const conversation = await this.client.getConversation(threadId);
     return Boolean(conversation);
+  }
+
+  getActiveTrace(topicId: string, includeReasoning: boolean): RobotStateDto['activeTrace'] {
+    const state = this.store.getRobotState(topicId);
+    if (!state || !['thinking', 'running_tools'].includes(state.activity)) return null;
+    for (const ctx of this.threadMap.values()) {
+      if (ctx.topicId !== topicId || ctx.sessionId !== state.session_id) continue;
+      const trace = ctx.activeTrace;
+      if (!trace || ctx.currentTurnId !== trace.turnId) return null;
+      return {
+        turnId: trace.turnId,
+        toolStarts: [...trace.toolStarts],
+        ...(includeReasoning ? { reasoning: trace.reasoning } : {}),
+      };
+    }
+    return null;
   }
 
   /** Return stream liveness info for a topic (null if no active thread context). */
@@ -2110,7 +2129,12 @@ export class EchsBridge {
       // An interrupt may advance the durable generation while enqueue is
       // awaiting agentd. Never let the superseded completion restore local
       // activity or turn bookkeeping after the interrupt published idle.
+      const ctx = this.threadMap.get(threadId);
+      const messageId = enqueueResult.messageId;
+      const alreadyStarted = ctx?.activeTrace?.turnId === messageId;
+      if (!this.store.isTopicDispatchGenerationCurrent(topicId, generation)) return;
       if (
+        !alreadyStarted &&
         !this.publishAcceptedDispatchState({
           topicId,
           sessionId: session.id,
@@ -2121,14 +2145,15 @@ export class EchsBridge {
       )
         return;
 
-      const messageId = enqueueResult.messageId;
-      this.runBackground(this.emitContext(topicId));
-      this.schedulePlanSync(threadId);
       if (parentPostId) {
         this.store.setSessionLastDispatchedPostId(session.id, parentPostId);
       }
-      const ctx = this.threadMap.get(threadId);
-      if (ctx) {
+      if (pendingMoveToClear) this.store.clearTopicMovePrompt(pendingMoveToClear);
+      // A very short turn may already have settled before enqueue returns.
+      if (alreadyStarted && ctx?.currentTurnId !== messageId) return;
+      this.runBackground(this.emitContext(topicId));
+      this.schedulePlanSync(threadId);
+      if (ctx && !alreadyStarted) {
         ctx.currentTurnId = messageId;
         if (enqueueResult.threadId) {
           ctx.activeThreadId = enqueueResult.threadId;
@@ -2141,9 +2166,6 @@ export class EchsBridge {
         sessionId: session.id,
         parentPostId,
       });
-      if (pendingMoveToClear) {
-        this.store.clearTopicMovePrompt(pendingMoveToClear);
-      }
     } finally {
       this.inflightDispatches = Math.max(0, this.inflightDispatches - 1);
     }
@@ -2240,6 +2262,9 @@ export class EchsBridge {
           ctx = pendingCtx;
         }
         ctx.currentTurnId = turnId;
+        if (typeof turnId === 'string' && ctx.activeTrace?.turnId !== turnId) {
+          ctx.activeTrace = { turnId, toolStarts: [], reasoning: '' };
+        }
         const boundOrigin =
           typeof ctx.currentTurnId === 'string'
             ? (this.store.recordActiveTurnOriginFromDispatch?.(ctx.topicId, ctx.currentTurnId) ?? null)
@@ -2261,9 +2286,9 @@ export class EchsBridge {
           reasoningEffort: ctx.reasoningEffort,
           currentPlanId: ctx.planId,
         });
+        if (pendingCtx) this.bus.emit(ctx.topicId, { type: 'assistant_reset', data: { reason: 'new_turn' } });
         this.emitState(ctx.topicId);
         if (pendingCtx) {
-          this.bus.emit(ctx.topicId, { type: 'assistant_reset', data: { reason: 'new_turn' } });
           this.runBackground(this.emitContext(ctx.topicId));
           this.schedulePlanSync(threadId);
           this.scheduleAssistantBackfill(threadId, {
@@ -2282,6 +2307,10 @@ export class EchsBridge {
         ctx.planId = null;
         ctx.reasoningSummary = '';
         ctx.reasoningCheckpoints = [];
+        if (ctx.activeTrace) {
+          ctx.activeTrace.reasoning = '';
+          ctx.activeTrace.toolStarts = [];
+        }
         this.bus.emit(ctx.topicId, { type: 'assistant_reset', data: { reason: 'new_turn' } });
         this.emitState(ctx.topicId);
         break;
@@ -2323,6 +2352,11 @@ export class EchsBridge {
               });
           if (callId) {
             this.toolRunByCallId.set(callId, toolRun.id);
+          }
+          const trace = ctx.activeTrace;
+          if (trace && ctx.currentTurnId === trace.turnId && !trace.toolStarts.some(({ id }) => id === toolRun.id)) {
+            trace.toolStarts.push({ id: toolRun.id, reasoningOffset: trace.reasoning.length });
+            if (trace.toolStarts.length > RECENT_TOOL_LIMIT) trace.toolStarts.shift();
           }
           if (!existing) {
             // Notify the client that a new tool started — this arrives before
@@ -2701,6 +2735,12 @@ export class EchsBridge {
         console.warn(
           `[ECHS] events_gap topic=${ctx.topicId} thread=${threadId} oldest_available=${data?.oldest_available} requested_after=${data?.requested_after}`
         );
+        // The missing range may include a turn boundary. Do not assign later
+        // tools to the old scope until the stream identifies a turn again.
+        if (ctx.activeTrace) {
+          delete ctx.activeTrace;
+          this.emitState(ctx.topicId);
+        }
         const turnStartedAt = ctx.turnStartedAt;
         const turnParentPostId = ctx.turnParentPostId;
         this.runBackground(this.ensureAssistantBackfill(threadId, ctx, turnStartedAt, turnParentPostId));
@@ -2805,6 +2845,7 @@ export class EchsBridge {
 
   private handleReasoningDelta(ctx: ThreadContext, delta: string): void {
     ctx.reasoningSummary += delta;
+    if (ctx.activeTrace && ctx.currentTurnId === ctx.activeTrace.turnId) ctx.activeTrace.reasoning += delta;
     this.ensurePlanForSummary(ctx, ctx.reasoningSummary);
     this.emitState(ctx.topicId);
     this.bus.emit(ctx.topicId, { type: 'reasoning_delta', data: { delta } });
@@ -2887,7 +2928,7 @@ export class EchsBridge {
       return;
     }
     const plan = state.current_plan_id ? this.store.getPlan(state.current_plan_id) : null;
-    const toolRuns = this.store.listToolRuns(topicId, 20).map((run) => ({
+    const toolRuns = this.store.listToolRuns(topicId, RECENT_TOOL_LIMIT).map((run) => ({
       id: run.id,
       tool: run.tool,
       parentPostId: run.parent_post_id,
@@ -2948,6 +2989,7 @@ export class EchsBridge {
             }
           : null,
         recentToolRuns: toolRuns,
+        activeTrace: this.getActiveTrace(topicId, false),
         usage,
         totalInputTokens,
         totalOutputTokens,

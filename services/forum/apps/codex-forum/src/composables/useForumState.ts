@@ -136,7 +136,6 @@ const operationalEventApi = api as unknown as {
 };
 
 let stream: EventSource | null = null;
-let activePlanId: string | null = null;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let reconnectDelayMs = 2000;
 let streamManuallyClosed = false;
@@ -171,7 +170,6 @@ function clearCompletedAssistantTurnTrace(): void {
   pendingReasoningDelta = '';
   interruptedTrace.value = false;
   robotStopResult.value = null;
-  activePlanId = null;
   resetRobotActivity();
 }
 
@@ -192,7 +190,6 @@ function freezeCurrentInterruptedTrace(): void {
   committedSegments.value = freezeInterruptedTextSegments(committedSegments.value, reasoningDraft.value);
   reasoningDraft.value = '';
   pendingReasoningDelta = '';
-  activePlanId = null;
   interruptedTrace.value = true;
 }
 
@@ -605,35 +602,27 @@ export function useForumState() {
     topics.value = [];
   }
 
-  function shouldReconstructTraceFromState(state: RobotStateDto | null): boolean {
-    return Boolean(state && state.activity !== 'idle' && state.currentPlan);
-  }
-
-  /** Reconstruct reasoning/tool segments from server state after refresh or reconnect. */
-  function reconstructSegmentsFromState(state: RobotStateDto | null): void {
-    if (!state) {
-      reasoningDraft.value = '';
-      return;
-    }
-    const planSummary = state.currentPlan?.summary ?? '';
-    const checkpoints = state.currentPlan?.reasoningCheckpoints ?? [];
-    const toolRuns = state.recentToolRuns.slice().reverse();
-    if (toolRuns.length === 0) {
-      reasoningDraft.value = planSummary;
-      return;
-    }
+  /** Only reconstruct from an identified turn, never from topic-wide recent history. */
+  function reconstructSegmentsFromState(state: RobotStateDto): void {
+    const trace = state.activeTrace;
+    if (!trace) return;
+    const text = trace.reasoning ?? '';
+    const recentById = new Map(state.recentToolRuns.map((tool) => [tool.id, tool]));
     const segments: TraceSegment[] = [];
+    const tools: ToolRunDto[] = [];
     let cursor = 0;
-    for (let index = 0; index < toolRuns.length; index += 1) {
-      const checkpoint = checkpoints[index] ?? planSummary.length;
-      const reasoning = planSummary.slice(cursor, checkpoint).trim();
-      if (reasoning) segments.push({ kind: 'reasoning', text: reasoning });
-      cursor = checkpoint;
-      const tool = toolRuns[index];
-      if (tool) segments.push({ kind: 'tool', toolRunId: tool.id });
+    for (const start of trace.toolStarts) {
+      const tool = recentById.get(start.id);
+      if (!tool) continue;
+      const reasoning = text.slice(cursor, start.reasoningOffset);
+      if (reasoning.trim()) segments.push({ kind: 'reasoning', text: reasoning });
+      cursor = start.reasoningOffset;
+      segments.push({ kind: 'tool', toolRunId: tool.id });
+      tools.push(tool);
     }
     committedSegments.value = segments;
-    reasoningDraft.value = planSummary.slice(cursor);
+    liveToolRuns.value = tools;
+    reasoningDraft.value = text.slice(cursor);
   }
 
   function resetSessionInspectorState(): void {
@@ -654,7 +643,6 @@ export function useForumState() {
     robotStopResult.value = null;
     reasoningDraft.value = '';
     interruptedTrace.value = false;
-    activePlanId = null;
     resetRobotActivity();
   }
 
@@ -771,30 +759,22 @@ export function useForumState() {
     // state with no live plan. Freeze local buffered text before any state reset
     // so that sparse durable projection cannot erase the interrupted trace.
     if (preserveInterruptedTrace) freezeCurrentInterruptedTrace();
-    const preserveLiveTrace =
-      reconstructTrace &&
-      hasCurrentTrace() &&
-      !durableStop &&
-      nextState?.activity !== 'idle' &&
-      robotState.value?.sessionId === nextState?.sessionId &&
-      activePlanId === (nextState?.currentPlan?.id ?? null);
+    const sameActiveTurn = Boolean(
+      nextState?.activeTrace &&
+      robotState.value?.sessionId === nextState.sessionId &&
+      robotState.value.activeTrace?.turnId === nextState.activeTrace.turnId
+    );
     robotState.value = nextState;
     sessionContext.value = retainSessionContext(sessionContext.value, nextState?.context);
-    activePlanId = nextState?.currentPlan?.id ?? null;
-    if (!preserveInterruptedTrace && !preserveLiveTrace) resetRobotActivity();
-    // Reconstruct committed segments from server-provided plan/checkpoints
-    // so a page refresh shows the trace built so far. Completion reloads opt
-    // out because assistant_message is authoritative and stale idle state may
-    // still carry the just-finished plan/tool data.
-    if (
-      !preserveInterruptedTrace &&
-      !preserveLiveTrace &&
-      reconstructTrace &&
-      shouldReconstructTraceFromState(nextState)
-    ) {
-      reconstructSegmentsFromState(nextState);
-    } else if (!preserveInterruptedTrace && !preserveLiveTrace) {
-      reasoningDraft.value = '';
+    const cancellationPending = nextState?.activity === 'stopping' || nextState?.activity === 'uncertain';
+    if (!cancellationPending && !preserveInterruptedTrace && !(sameActiveTurn && hasCurrentTrace())) {
+      if (nextState?.activeTrace && !sameActiveTurn) clearCompletedAssistantTurnTrace();
+      else {
+        resetRobotActivity();
+        reasoningDraft.value = '';
+        pendingReasoningDelta = '';
+      }
+      if (reconstructTrace && nextState) reconstructSegmentsFromState(nextState);
     }
     if (durableStop) freezeCurrentInterruptedTrace();
   }
@@ -977,28 +957,18 @@ export function useForumState() {
       const newlyStopped = durableStop && !interruptedTrace.value;
       const preserveInterruptedTrace = durableStop && hasCurrentTrace();
       if (preserveInterruptedTrace) freezeCurrentInterruptedTrace();
-      robotState.value = payload;
-      const nextPlanId = payload.currentPlan?.id ?? null;
-      // The server clears currentPlan at the start of a new turn. Use that as a boundary so
-      // we don't concatenate two different turns into one "reasoningDraft" blob. A durable
-      // stopped boundary is different: its absent plan must not clear the trace being frozen.
-      if (!preserveInterruptedTrace && activePlanId !== null && nextPlanId === null) {
-        reasoningDraft.value = '';
-        resetRobotActivity();
-      }
-      activePlanId = nextPlanId;
-      // Flush buffered reasoning before processing tools so checkpoints are accurate.
-      flushPendingDeltas();
-      // If we have tool runs from the server but no committed segments yet
-      // (reconnect/refresh mid-turn), reconstruct from server state.
+      const previous = robotState.value;
+      const cancellationPending = payload.activity === 'stopping' || payload.activity === 'uncertain';
       if (
+        !cancellationPending &&
         !preserveInterruptedTrace &&
-        committedSegments.value.length === 0 &&
-        payload.recentToolRuns.length > 0 &&
-        shouldReconstructTraceFromState(payload)
+        (previous?.activeTrace?.turnId !== payload.activeTrace?.turnId ||
+          (previous?.activeTrace && previous.sessionId !== payload.sessionId))
       ) {
-        reconstructSegmentsFromState(payload);
+        clearCompletedAssistantTurnTrace();
       }
+      robotState.value = payload;
+      flushPendingDeltas();
       if (durableStop) freezeCurrentInterruptedTrace();
       if (newlyStopped) void loadAdminEnrichment(topicId);
     });
@@ -1044,12 +1014,7 @@ export function useForumState() {
         freezeCurrentInterruptedTrace();
       } else {
         // New turn: clear everything for a fresh start.
-        reasoningDraft.value = '';
-        pendingReasoningDelta = '';
-        activePlanId = null;
-        interruptedTrace.value = false;
-        robotStopResult.value = null;
-        resetRobotActivity();
+        clearCompletedAssistantTurnTrace();
       }
     });
     nextStream.addEventListener('assistant_error', () => {
@@ -1063,11 +1028,9 @@ export function useForumState() {
     nextStream.addEventListener('assistant_message', () => {
       if (!isCurrentConnection()) return;
       liveStateRevision += 1;
-      // Clear at the event boundary, not when a queued reload eventually starts:
-      // trace events after this canonical item belong to the continuing turn.
-      // A completion projected after an interruption must not erase that newer,
-      // durable cancellation boundary.
-      if (!interruptedTrace.value) clearCompletedAssistantTurnTrace();
+      // An outward item is not the end of an identified turn. Keep its live
+      // cards until the turn settles, without erasing a newer stopped boundary.
+      if (!interruptedTrace.value && !robotState.value?.activeTrace) clearCompletedAssistantTurnTrace();
       // A single Pi settlement may publish multiple canonical assistant items.
       // Coalesce bursts for this connection, but never let an old topic's
       // completion reload whichever topic happens to be selected later.
@@ -1135,8 +1098,8 @@ export function useForumState() {
   ): Promise<void> {
     if (streamGeneration !== connectionGeneration || !isActiveTopicGeneration(topicId, topicGeneration)) return;
     // The canonical item is now represented by a post. The event callback
-    // already cleared its trace synchronously; retain server activity until a
-    // later state/turn-completed boundary says the whole agent run is idle.
+    // leaves the active trace in place until a later state/turn-completed
+    // boundary says the whole agent run is idle.
     await Promise.all([loadPosts(topicId), loadIdentities(topicId), loadRobotPersonas(topicId)]);
     if (streamGeneration !== connectionGeneration || !isActiveTopicGeneration(topicId, topicGeneration)) return;
     await Promise.all([

@@ -846,6 +846,14 @@ export const RobotStateDtoSchema: z.ZodType<RobotStateDto> = z.object({
     .nullable()
     .optional(),
   currentPlan: PlanDtoSchema.nullable().optional(),
+  activeTrace: z
+    .object({
+      turnId: z.string(),
+      toolStarts: z.array(z.object({ id: z.string(), reasoningOffset: z.number().int().nonnegative() })),
+      reasoning: z.string().optional(),
+    })
+    .nullable()
+    .optional(),
   context: SessionContextDtoSchema.nullable().optional(),
   recentToolRuns: z.array(ToolRunDtoSchema),
 });

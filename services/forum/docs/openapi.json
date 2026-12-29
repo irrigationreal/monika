@@ -10970,6 +10970,41 @@
                         "updatedAt"
                       ]
                     },
+                    "activeTrace": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "turnId": {
+                          "type": "string"
+                        },
+                        "toolStarts": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "reasoningOffset": {
+                                "type": "integer",
+                                "minimum": 0
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "reasoningOffset"
+                            ]
+                          }
+                        },
+                        "reasoning": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "turnId",
+                        "toolStarts"
+                      ]
+                    },
                     "context": {
                       "type": "object",
                       "nullable": true,

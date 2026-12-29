@@ -192,8 +192,8 @@ export function registerRobotRoutes({
       view === 'full' || view === 'detailed' || include.includes('plan') || include.includes('currentPlan');
     const includeToolRuns =
       view === 'full' || view === 'detailed' || include.includes('toolRuns') || include.includes('recentToolRuns');
-    const state = store.getRobotState(topicId);
     const context = (await codex.getTopicContext?.(topicId).catch(() => null)) ?? null;
+    const state = store.getRobotState(topicId);
     if (!state) {
       if (context && canViewTrace)
         return {
@@ -248,6 +248,7 @@ export function registerRobotRoutes({
           }
         : null,
       context,
+      activeTrace: includeToolRuns ? codex.getActiveTrace(topicId) : null,
       recentToolRuns: includeToolRuns
         ? toolRuns.map((run) => ({
             id: run.id,
