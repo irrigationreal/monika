@@ -856,6 +856,109 @@ test.describe('Robot UI (mocked)', () => {
     await expect(page.getByRole('button', { name: 'Open Trace' })).toHaveCount(0);
   });
 
+  test('shows a tool-only turn inline before and after reload without borrowing history', async ({ page }) => {
+    const context = buildMockContext('admin');
+    const topicId = 'topic-mention';
+    const previous = context.robotStates.get(topicId)!;
+    const makeTool = (id: string, command: string): ToolRunDto => ({
+      id,
+      tool: 'shell',
+      command,
+      parentPostId: `post-${topicId}-1`,
+      startedAt: context.now,
+      redactionsApplied: false,
+      visibility: 'internal',
+    });
+    const oldTool = makeTool('old-tool', 'echo previous-attempt');
+    const liveTool = makeTool('live-tool', 'echo current-attempt');
+    const started: RobotStateDto = {
+      ...previous,
+      activity: 'thinking',
+      currentPlan: null,
+      activeTrace: { turnId: 'live-turn', toolStarts: [] },
+      recentToolRuns: [oldTool],
+    };
+    context.robotStates.set(topicId, started);
+
+    await page.addInitScript(() => {
+      window.EventSource = class extends EventTarget {
+        private forward = (event: Event) => {
+          const { type, data } = (event as CustomEvent<{ type: string; data: unknown }>).detail;
+          this.dispatchEvent(new MessageEvent(type, { data: JSON.stringify(data) }));
+        };
+
+        constructor() {
+          super();
+          window.addEventListener('test-robot-stream', this.forward);
+          queueMicrotask(() => this.dispatchEvent(new Event('open')));
+        }
+
+        close() {
+          window.removeEventListener('test-robot-stream', this.forward);
+        }
+      } as unknown as typeof EventSource;
+    });
+    const emit = (type: string, data: unknown) =>
+      page.evaluate(
+        ({ type, data }) => {
+          window.dispatchEvent(new CustomEvent('test-robot-stream', { detail: { type, data } }));
+        },
+        { type, data }
+      );
+    await attachMockApi(page, context);
+    await page.goto('/');
+    await login(page, context.user.displayName);
+    await page.goto(`/topics/${topicId}`);
+
+    const preview = page.getByRole('region', { name: 'Live trace preview' });
+    const cards = preview.locator('.vb-tool-item');
+    await expect(preview).toContainText('Starting response…');
+    await expect(cards).toHaveCount(0);
+    await emit('tool_started', { toolRunId: liveTool.id });
+    await emit('tool_run', liveTool);
+    await expect(cards).toHaveCount(1);
+    await expect(cards.first()).toContainText('current-attempt');
+    await expect(preview).not.toContainText('Starting response…');
+
+    const running: RobotStateDto = {
+      ...started,
+      activity: 'running_tools',
+      activeTrace: { turnId: 'live-turn', toolStarts: [{ id: liveTool.id, reasoningOffset: 0 }] },
+      recentToolRuns: [liveTool, oldTool],
+    };
+    context.robotStates.set(topicId, running);
+    await page.reload();
+    await expect(cards).toHaveCount(1);
+    await expect(cards.first()).toContainText('current-attempt');
+    await expect(preview).not.toContainText('previous-attempt');
+
+    const missedTool = {
+      ...makeTool('missed-tool', 'echo during-reconnect'),
+      startedAt: new Date(Date.parse(context.now) + 1).toISOString(),
+    };
+    context.robotStates.set(topicId, {
+      ...running,
+      activeTrace: {
+        turnId: 'live-turn',
+        toolStarts: [liveTool, missedTool].map(({ id }) => ({ id, reasoningOffset: 0 })),
+      },
+      recentToolRuns: [missedTool, liveTool, oldTool],
+    });
+    await emit('error', {});
+    await expect(cards).toHaveCount(2);
+    await expect(cards.nth(1)).toContainText('during-reconnect');
+
+    await emit('reasoning_delta', { delta: '**After the tool**\nChecking the result.' });
+    await expect(cards).toHaveCount(3);
+    await expect(cards.nth(0)).toContainText('current-attempt');
+    await expect(cards.nth(2)).toContainText('After the tool');
+    await emit('state', { ...running, activeTrace: { turnId: 'next-turn', toolStarts: [] } });
+    await expect(preview).toContainText('Starting response…');
+    await expect(cards).toHaveCount(0);
+    await emit('state', { ...running, activity: 'idle', activeTrace: null });
+    await expect(preview).toHaveCount(0);
+  });
+
   test('keeps long tool details and controls inside the mobile viewport', async ({ page }) => {
     const context = buildMockContext('admin');
     const topicId = 'topic-mention';
@@ -869,6 +972,11 @@ test.describe('Robot UI (mocked)', () => {
     context.robotStates.set(topicId, {
       ...state,
       activity: 'running_tools',
+      activeTrace: {
+        turnId: 'mobile-turn',
+        reasoning,
+        toolStarts: [{ id: `tool-${topicId}-long-read`, reasoningOffset: reasoning.length }],
+      },
       currentPlan: {
         id: `plan-${topicId}-tool-usage`,
         content: reasoning,

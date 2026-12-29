@@ -700,6 +700,12 @@ export interface RobotStateDto {
     turnId?: string | null;
   } | null;
   currentPlan?: PlanDto | null;
+  /** Admin-only live trace scope. Reasoning is included for HTTP hydration, not SSE snapshots. */
+  activeTrace?: {
+    turnId: string;
+    toolStarts: Array<{ id: string; reasoningOffset: number }>;
+    reasoning?: string;
+  } | null;
   /** Initial context snapshot. Live updates arrive independently over SSE. */
   context?: SessionContextDto | null;
   recentToolRuns: ToolRunDto[];

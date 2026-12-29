@@ -109,7 +109,8 @@ describe('topic stream isolation', () => {
   it('retains high-cardinality tool rows and final root metadata beyond the recent snapshot', async () => {
     const stream = new RetainedListenerStream();
     mocks.createStateStream.mockReturnValue(stream);
-    mocks.getRobotState.mockResolvedValue(robotState('topic-many', 'running_tools'));
+    const active = { ...robotState('topic-many', 'running_tools'), activeTrace: { turnId: 'many', toolStarts: [] } };
+    mocks.getRobotState.mockResolvedValue(active);
     await state.selectTopic(topic('topic-many'));
     stream.emit('assistant_reset', { reason: 'new_turn' });
     const rows = Array.from({ length: 65 }, (_, i) => ({
@@ -125,7 +126,7 @@ describe('topic stream isolation', () => {
       stream.emit('tool_started', { toolRunId: row.id });
       stream.emit('tool_run', row);
     }
-    stream.emit('state', { ...robotState('topic-many', 'running_tools'), recentToolRuns: rows.slice(-20) });
+    stream.emit('state', { ...active, recentToolRuns: rows.slice(-20) });
     const nestedCalls = { calls: [{ id: 'root/1', name: 'read', status: 'ok' as const }], complete: true };
     stream.emit('tool_run', { ...rows[0], nestedCalls });
     expect(state.liveToolRuns.value).toHaveLength(65);
@@ -136,7 +137,7 @@ describe('topic stream isolation', () => {
     // Reconnect reconciliation must not replace already committed data with
     // the sparse recent-20 HTTP snapshot.
     mocks.getRobotState.mockResolvedValue({
-      ...robotState('topic-many', 'running_tools'),
+      ...active,
       recentToolRuns: rows.slice(-20),
     });
     vi.useFakeTimers();
@@ -155,6 +156,9 @@ describe('topic stream isolation', () => {
     expect(state.liveToolRuns.value.find((row) => row.callId === 'root')?.nestedCalls).toEqual(nestedCalls);
     expect(state.committedSegments.value.filter((row) => row.kind === 'tool')).toHaveLength(65);
     await state.loadState('topic-many', { reconstructTrace: false });
+    expect(state.liveToolRuns.value).toHaveLength(65);
+    mocks.getRobotState.mockResolvedValue(robotState('topic-many', 'idle'));
+    await state.loadState('topic-many');
     expect(state.liveToolRuns.value).toHaveLength(0);
     state.clearTopic();
     stream.emit('tool_run', rows[0]);

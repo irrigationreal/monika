@@ -35,6 +35,11 @@ describe('Robot routes access controls', () => {
       listActiveTurns: vi.fn(() => []),
       listQueuedTurns: vi.fn(() => []),
       pauseActiveThreads: vi.fn(async () => ({ paused: 0, skipped: 0 })),
+      getActiveTrace: vi.fn(() => ({
+        turnId: 'private-turn',
+        reasoning: 'private reasoning',
+        toolStarts: [],
+      })),
       getStreamLiveness: vi.fn(() => ({ connected: false })),
       getTopicContext: vi.fn(async () => null),
     } as any;
@@ -171,6 +176,7 @@ describe('Robot routes access controls', () => {
     const adminBody = adminRes.json() as any;
     expect(adminBody.sessionId).toBeTruthy();
     expect(adminBody.model).toBe('secret-model');
+    expect(adminBody.activeTrace).toMatchObject({ turnId: 'private-turn', reasoning: 'private reasoning' });
     expect(adminBody.reasoningEffort).toBe('xhigh');
     expect(adminBody.currentPlan?.content).toBe('secret plan content');
     expect(adminBody.currentPlan?.summary).toBe('secret plan summary');
@@ -300,6 +306,7 @@ describe('Robot routes access controls', () => {
           model: 'secret-model',
           reasoningEffort: 'xhigh',
           currentPlan: { content: 'secret plan' },
+          activeTrace: { turnId: 'private-turn', reasoning: 'private reasoning', toolStarts: [] },
           recentToolRuns: [{ command: 'cat /secret' }],
         },
       })

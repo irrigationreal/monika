@@ -81,6 +81,7 @@ describe('forum SSE lifecycle', () => {
       listActiveTurns: vi.fn(() => []),
       listQueuedTurns: vi.fn(() => []),
       pauseActiveThreads: vi.fn(async () => ({ paused: 0, skipped: 0 })),
+      getActiveTrace: vi.fn(() => null),
       getStreamLiveness: vi.fn(() => ({ connected: false })),
       getTopicContext: vi.fn(async () => null),
     } as any;

@@ -35,10 +35,18 @@
       </button>
     </div>
 
-    <div v-if="state.adminEnrichmentLoading.value && traceGroups.length === 0" class="vb-empty" role="status">
+    <div
+      v-if="!preview && state.adminEnrichmentLoading.value && traceGroups.length === 0"
+      class="vb-empty"
+      role="status"
+    >
       Loading Trace…
     </div>
-    <div v-else-if="state.adminEnrichmentError.value && traceGroups.length === 0" class="vb-empty" role="alert">
+    <div
+      v-else-if="!preview && state.adminEnrichmentError.value && traceGroups.length === 0"
+      class="vb-empty"
+      role="alert"
+    >
       Trace unavailable: {{ state.adminEnrichmentError.value }}
     </div>
     <div v-else-if="renderGroups.length === 0" class="vb-empty" :aria-live="preview ? 'polite' : undefined">
@@ -214,14 +222,11 @@ type TraceCard =
   | { type: 'tool'; key: string; tool: ToolRunDto; parentToolName: string | null };
 interface TraceGroup {
   id: string;
-  parentPostId: string | null;
   latestAt: string;
-  live: boolean;
   cards: TraceCard[];
 }
 interface MutableGroup {
   id: string;
-  parentPostId: string | null;
   latestAt: string;
   plan: TracePlan | null;
   tools: ToolRunDto[];
@@ -278,6 +283,31 @@ function cardsForItems(groupId: string, items: UnifiedTraceItem[], live: boolean
   return cards;
 }
 
+// A turn can have tools without a plan (or a parent post). Only tool starts
+// observed in this turn or identified by its snapshot belong to this group.
+const activeGroup = computed(() => {
+  const robot = state.robotState.value;
+  const trace = robot?.activeTrace;
+  if (!trace || state.interruptedTrace.value) return null;
+  const toolIds = new Set(trace.toolStarts.map(({ id }) => id));
+  for (const segment of state.committedSegments.value) {
+    if (segment.kind === 'tool' && segment.toolRunId) toolIds.add(segment.toolRunId);
+  }
+  const byId = new Map<string, ToolRunDto>();
+  for (const tool of [...(robot?.recentToolRuns ?? []), ...state.liveToolRuns.value]) {
+    if (toolIds.has(tool.id)) byId.set(tool.id, tool);
+  }
+  const tools = [...byId.values()];
+  const id = `turn:${trace.turnId}`;
+  const items = buildLiveTraceItems({
+    segments: state.committedSegments.value,
+    reasoningDraft: state.reasoningDraft.value,
+    tools,
+  });
+  const cards = cardsForItems(id, restoreHydratedLiveTools(items, tools), true, tools);
+  return { id, latestAt: robot?.lastUpdatedAt ?? '', cards, toolIds: new Set(byId.keys()) };
+});
+
 const traceGroups = computed<TraceGroup[]>(() => {
   const planById = new Map<string, TracePlan>();
   for (const plan of state.topicTrace.value?.plans ?? []) planById.set(plan.id, plan);
@@ -290,6 +320,9 @@ const traceGroups = computed<TraceGroup[]>(() => {
       parentPostId: currentPlan.parentPostId ?? persisted?.parentPostId ?? null,
     } as TracePlan);
   }
+
+  const live = activeGroup.value;
+  if (currentPlan && live?.cards.some((card) => card.type === 'reasoning')) planById.delete(currentPlan.id);
 
   const toolById = new Map<string, ToolRunDto>();
   for (const tool of state.topicTrace.value?.toolRuns ?? []) toolById.set(tool.id, tool);
@@ -305,57 +338,42 @@ const traceGroups = computed<TraceGroup[]>(() => {
       existing.latestAt = laterTimestamp(existing.latestAt, plan.updatedAt);
       if (!existing.plan || plan.updatedAt > existing.plan.updatedAt) existing.plan = plan;
     } else {
-      groups.set(id, { id, parentPostId, latestAt: plan.updatedAt ?? plan.createdAt ?? '', plan, tools: [] });
+      groups.set(id, { id, latestAt: plan.updatedAt ?? plan.createdAt ?? '', plan, tools: [] });
     }
   }
 
   for (const tool of toolById.values()) {
+    if (live?.toolIds.has(tool.id)) continue;
     const parentPostId = tool.parentPostId ?? null;
     const id = parentPostId ? `response:${parentPostId}` : `tool:${tool.id}`;
     let group = groups.get(id);
     if (!group) {
-      group = { id, parentPostId, latestAt: tool.finishedAt ?? tool.startedAt, plan: null, tools: [] };
+      group = { id, latestAt: tool.finishedAt ?? tool.startedAt, plan: null, tools: [] };
       groups.set(id, group);
     }
     group.tools.push(tool);
     group.latestAt = laterTimestamp(group.latestAt, tool.finishedAt ?? tool.startedAt);
   }
 
-  const active = Boolean(state.robotState.value && state.robotState.value.activity !== 'idle');
-  const activeParentPostId = currentPlan?.parentPostId ?? null;
-  return [...groups.values()]
+  const history = [...groups.values()]
     .map((group) => {
-      const live = Boolean(
-        active &&
-        currentPlan &&
-        (activeParentPostId ? group.parentPostId === activeParentPostId : group.plan?.id === currentPlan.id)
-      );
-      let items = live
-        ? buildLiveTraceItems({
-            segments: state.committedSegments.value,
-            reasoningDraft: state.reasoningDraft.value,
-            tools: group.tools,
-          })
-        : [];
-      if (items.length > 0 && live) items = restoreHydratedLiveTools(items, group.tools);
-      if (items.length === 0)
-        items = buildPersistedTraceItems({
-          reasoningText: group.plan?.summary ?? group.plan?.content ?? null,
-          reasoningCheckpoints: group.plan?.reasoningCheckpoints ?? null,
-          tools: group.tools,
-        });
-      return { ...group, live, cards: cardsForItems(group.id, items, live, group.tools) };
+      const items = buildPersistedTraceItems({
+        reasoningText: group.plan?.summary ?? group.plan?.content ?? null,
+        reasoningCheckpoints: group.plan?.reasoningCheckpoints ?? null,
+        tools: group.tools,
+      });
+      return { id: group.id, latestAt: group.latestAt, cards: cardsForItems(group.id, items, false, group.tools) };
     })
-    .filter((group) => group.cards.length > 0)
-    .sort((a, b) => b.latestAt.localeCompare(a.latestAt));
+    .filter((group) => group.cards.length > 0);
+  if (live?.cards.length) history.push(live);
+  return history.sort((a, b) => b.latestAt.localeCompare(a.latestAt));
 });
 
-const activeGroup = computed(() => traceGroups.value.find((group) => group.live) ?? null);
 const activeCardCount = computed(() => activeGroup.value?.cards.length ?? 0);
 const renderGroups = computed<TraceGroup[]>(() => {
   if (props.preview) {
     const group = activeGroup.value;
-    if (!group) return [];
+    if (!group?.cards.length) return [];
     return [{ ...group, cards: group.cards.slice(-props.previewCardLimit) }];
   }
   const groups = traceGroups.value

@@ -60,6 +60,7 @@ const topic: TopicDto = {
 };
 const thinkingState: RobotStateDto = {
   topicId: topic.id, sessionId: 'session-1', activity: 'thinking', lastUpdatedAt: new Date(0).toISOString(),
+  activeTrace: { turnId: 'turn-1', toolStarts: [], reasoning: 'reasoning before stop' },
   currentPlan: { id: 'plan-1', content: 'reasoning before stop', summary: 'reasoning before stop', reasoningCheckpoints: [],
     visibility: 'internal', createdAt: new Date(0).toISOString(), updatedAt: new Date(0).toISOString() },
   recentToolRuns: [],
@@ -111,6 +112,8 @@ describe('interrupted live trace', () => {
 
     await state.selectTopic(topic);
     expect(state.reasoningDraft.value).toBe('reasoning before stop');
+    stream.emit('state', { ...stoppedState, activity: 'stopping' });
+    stream.emit('assistant_reset', { reason: 'interrupted' });
     stream.emit('state', stoppedState);
 
     expect(state.robotState.value?.activity).toBe('stopped');

@@ -1,6 +1,6 @@
 import { EchsBridge } from './echsBridge';
 
-import type { RobotStopResultDto } from '@irrigationreal/codex-forum-contracts';
+import type { RobotStateDto, RobotStopResultDto } from '@irrigationreal/codex-forum-contracts';
 import type {
   MessageTamperContext,
   MessageTamperLayer,
@@ -210,6 +210,10 @@ export class AgentBridge {
 
   async isThreadLoaded(threadId: string): Promise<boolean> {
     return this.echs.isThreadLoaded(threadId);
+  }
+
+  getActiveTrace(topicId: string): RobotStateDto['activeTrace'] {
+    return this.echs.getActiveTrace(topicId, true);
   }
 
   getStreamLiveness(topicId: string): { lastStreamEventAt: string | null; streamAlive: boolean } | null {

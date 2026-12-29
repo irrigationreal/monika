@@ -45,17 +45,18 @@ Pi SDK events → agentd → echsBridge → forum StreamBus → browser
 
 Important browser events:
 
-| Event               | Purpose                                                      |
-| ------------------- | ------------------------------------------------------------ |
-| `state`             | Robot snapshot, current plan, recent tool snapshots, context |
-| `reasoning_delta`   | Buffered live reasoning text                                 |
-| `tool_started`      | Per-tool ordering boundary                                   |
-| `assistant_reset`   | New dispatch or interruption boundary                        |
-| `assistant_message` | One canonical outward item has been projected                |
+| Event               | Purpose                                                        |
+| ------------------- | -------------------------------------------------------------- |
+| `state`             | Robot snapshot, active trace scope, current plan, recent tools |
+| `reasoning_delta`   | Buffered live reasoning text                                   |
+| `tool_started`      | Per-tool ordering boundary                                     |
+| `assistant_reset`   | New dispatch or interruption boundary                          |
+| `assistant_message` | One canonical outward item has been projected                  |
 
-`assistant_message` is not the idle boundary. One settled agent loop may project several outward items. The later
-`state` emitted from wire `turn_completed` determines idle state. Its optional `aborted` flag is a cancellation outcome
-for automation, not a successful empty response; persisted canonical items that precede the boundary remain valid.
+`assistant_message` is not the idle or live-trace reset boundary. One settled agent loop may project several outward
+items. The later `state` emitted from wire `turn_completed` determines idle state. Its optional `aborted` flag is a
+cancellation outcome for automation, not a successful empty response; persisted canonical items that precede the
+boundary remain valid.
 
 Topic navigation is an ownership boundary for browser state. The shared forum store clears the previous topic's posts,
 robot state, context, trace, attachments, and enrichment before fetching the destination record, leaving a neutral
@@ -86,8 +87,13 @@ never moves; new work is appended.
 `recentToolRuns` is a batched state snapshot, not an incremental event stream. Never infer tool ordering by diffing it.
 Tool segment order comes from `tool_started`; snapshot tools supply the card data.
 
-Refresh during an active response reconstructs committed segments from the current plan, checkpoints, accumulated text,
-and tools. A durable stopped state freezes the reconstructed trace even if the browser missed the interruption event.
+The admin state payload carries `activeTrace` once the bridge has observed the agent's `turn_started` boundary. Its turn
+ID and bounded tool-start list identify the live response independently of a reasoning plan or triggering post. Tool
+starts are keyed by the projected row ID and include their reasoning offsets. HTTP hydration also supplies accumulated
+live reasoning so refresh and reconnect can reconstruct from the matching recent tool rows. SSE state snapshots carry
+the scope, not another copy of the reasoning stream. If the bridge cannot identify the turn or a tool's ownership, the
+preview does not guess from topic-wide history. A durable stopped state freezes the local trace even if the browser
+missed the interruption event.
 
 ## Persisted trace
 
@@ -102,16 +108,15 @@ Nested child calls remain ordinary chronological tool rows. Their `parentCallId`
 script” relationship in the renderer; a parent summary never creates synthetic rows, so a later summary refresh cannot
 duplicate children. Parent `nestedCalls` records contain only call ID, tool name, status, optional duration, and a
 `complete` flag. Incomplete summaries are labeled explicitly, including locally capped or invalid records. The count and
-incomplete indicator stay compact; expand a parent tool to inspect its per-call summary. Arguments and result bodies from nested calls are neither
-stored in this metadata nor reconstructed by the browser. A metadata-only final refresh with a null partial result
-updates the nested record without erasing the parent tool's separately persisted output summary.
-Admin-only incremental `tool_run` DTOs retain live rows and final parent metadata after they age out of the 20-row
-`recentToolRuns` snapshot. The client cache is scoped to the current dispatch/topic and populated only by the current
-stream generation. Reconnect reconciliation preserves existing live data for the same active session/plan. Fresh-page
-hydration restores missing persisted tool rows into the presentation when recent-only live reconstruction omits them;
-it never replaces or drops newly streamed reasoning.
-New-dispatch/topic/completion boundaries clear the cache with its committed segments; presentation fallback never
-reorders or mutates those segments or replaces persisted trace authority.
+incomplete indicator stay compact; expand a parent tool to inspect its per-call summary. Arguments and result bodies
+from nested calls are neither stored in this metadata nor reconstructed by the browser. A metadata-only final refresh
+with a null partial result updates the nested record without erasing the parent tool's separately persisted output
+summary. Admin-only incremental `tool_run` DTOs retain live rows and final parent metadata after they age out of the
+20-row `recentToolRuns` snapshot. The client cache is scoped to the current dispatch/topic and populated only by the
+current stream generation. Reconnect reconciliation preserves existing live data for the same active session and turn.
+The preview can fill missing tool cards from the scoped snapshot without replacing streamed reasoning or reordering
+committed cards. Older rows outside the live snapshot remain available in the complete Trace. New-turn, topic and
+settlement boundaries clear the live cache; opening the complete Trace is not required to populate the preview.
 
 `buildPersistedTraceItems()` splits reasoning at checkpoints and interleaves tools deterministically. Nullable
 checkpoints are expected for old or imported sessions; fallback rendering places parsed reasoning before chronologically
@@ -123,9 +128,10 @@ reverse both levels to oldest-first for the lifetime of the open Trace view. The
 persisted, so closing and reopening Trace or navigating to another topic restores the operational newest-first default.
 
 The active preview is independent of that temporary workspace direction. It takes only the final three cards from the
-active response, presents them chronologically, and never fills empty slots with stale cards from an earlier response.
-The “Starting response…” spinner is the only spinner before cards exist. When the first trace card replaces that state,
-the header spinner takes over and remains mounted for the rest of the active preview.
+active turn, presents them chronologically, and never fills empty slots with stale cards from an earlier turn (even a
+retry of the same post). The first card can be a tool, whether or not reasoning is ever shown. The “Starting response…”
+spinner is the only spinner before cards exist. When the first trace card replaces that state, the header spinner takes
+over and remains mounted for the rest of the active preview.
 
 ## Reasoning and tool presentation
 
@@ -180,5 +186,5 @@ Coverage belongs in:
   EventSource isolation;
 - `apps/codex-forum/e2e/forum-discovery.spec.ts` for forum-list page links remaining active while topic state hydration
   is delayed;
-- Robot UI Playwright coverage for mobile containment, fixed chronological preview ordering, temporary workspace
-  direction, workspace tabs, focus, and confirmed Stop behavior.
+- Robot UI Playwright coverage for tool-only streams and reloads, mobile containment, fixed chronological preview
+  ordering, temporary workspace direction, workspace tabs, focus, and confirmed Stop behavior.
