@@ -36,6 +36,7 @@ import { registerChatRoutes } from './routes/chatRoutes';
 import { registerForumRoutes } from './routes/forumRoutes';
 import { registerMessageDraftRoutes } from './routes/messageDraftRoutes';
 import { registerMessageTemplateRoutes } from './routes/messageTemplateRoutes';
+import { registerTemporaryChatRoutes } from './routes/temporaryChatRoutes';
 import { registerNotepadRoutes } from './routes/notepadRoutes';
 import { registerNotificationRoutes } from './routes/notificationRoutes';
 import { registerProfileRoutes } from './routes/profileRoutes';
@@ -634,6 +635,7 @@ const registerApiRoutes: FastifyPluginAsync = async (api) => {
   registerRobotRoutes({ app: api, store, codex, bus, access, autoRunDirector, sseLifecycle });
   registerProfileRoutes({ app: api, store, access });
   registerMessageDraftRoutes({ app: api, store, access, service: messageDraftService });
+  registerTemporaryChatRoutes(api, access, echsClient, piSessionSync, store);
   registerNotepadRoutes({ app: api, access, service: notepadService });
   registerMessageTemplateRoutes({ app: api, access, service: messageTemplateService });
   registerSearchRoutes({ app: api, store, featureFlags, access });

@@ -34,7 +34,7 @@ export function buildMemorySection({
   return `## Persistent Memory Context\n\n${sections.join("\n\n")}`.trim();
 }
 
-export function buildMemoryInstructions() {
+export function buildMemoryInstructions({ temporary = false } = {}) {
   return [
     "## Memory Discipline",
     "",
@@ -42,7 +42,7 @@ export function buildMemoryInstructions() {
     '- Use "remember" whenever a durable fact surfaces — project state changes, decisions, new information about people, environment changes.',
     '- When new information contradicts a recalled observation, use "correct_observation" with its ID so the old statement remains historical but stops surfacing as current.',
     '- Use "retract_observation" only when a recalled observation should no longer be treated as current and has no replacement.',
-    "- Session transcripts are saved automatically. Use remember for durable facts that should surface independently of the session they occurred in.",
+    temporary ? "- This temporary chat expires unless promoted to the forum. The transcript is not archived. Curate individual durable observations normally, never copy the conversation into memory. Suggest promotion if the exchange itself matters." : "- Session transcripts are saved automatically. Use remember for durable facts that should surface independently of the session they occurred in.",
     '- Use "recall" to search compact session snippets and observations. Use "recall_session" only for the specific session excerpts you need.',
     "- If you are unsure about a fact, try \"recall\" before saying you don't know.",
     "- If recall still doesn't help, ask a clarifying question rather than guessing.",

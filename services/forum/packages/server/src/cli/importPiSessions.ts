@@ -328,10 +328,11 @@ export async function runPiSessionImport(args: PiSessionImportArgs): Promise<voi
   console.log(`[pi-import] agentd=${args.agentdBaseUrl}`);
   console.log(`[pi-import] db=${args.dbPath}${args.dryRun ? ' (dry run)' : ''}${args.resetDb ? ' (reset)' : ''}`);
   const { sessions } = await fetchJson<{ sessions: PiSessionSummary[] }>(`${args.agentdBaseUrl}/v1/pi/sessions`);
-  const importable = omitSubagentPiSessions(sessions);
+  // Adoptions require the live service's receipt-aware attribution and destination.
+  const importable = omitSubagentPiSessions(sessions).filter((session) => !session.path?.includes('/adopted-chats/'));
   const selected = args.limit ? importable.slice(0, args.limit) : importable;
   console.log(
-    `[pi-import] sessions discovered=${sessions.length} subagents_omitted=${sessions.length - importable.length} selected=${selected.length}`
+    `[pi-import] sessions discovered=${sessions.length} non_importable=${sessions.length - importable.length} selected=${selected.length}`
   );
   if (args.dryRun) {
     const counts = new Map<string, number>();

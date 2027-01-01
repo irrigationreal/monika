@@ -767,6 +767,8 @@ export function createForumSdk(options?: ForumSdkOptions) {
       if (options?.limit !== undefined) query.set('limit', String(options.limit));
       return json<SearchResultsDto>(`/search?${query.toString()}`);
     },
+    temporaryChat: (input: import('@irrigationreal/codex-forum-contracts').TemporaryChatRequest) =>
+      json<import('@irrigationreal/codex-forum-contracts').TemporaryChatResponse>('/temporary-chat', {method:'POST',body:JSON.stringify(input)}),
     listForums: (params?: ListForumsParams) => {
       if (!params) {
         return json<ForumDto[]>('/forums');

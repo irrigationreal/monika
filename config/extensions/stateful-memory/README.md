@@ -59,6 +59,12 @@ These hooks apply to normal stateful-memory sessions and the dedicated sleep for
 Pi-subagents children do not load this extension, so they never submit child
 transcripts to memstore and do not expose `remember_session` or other memory tools.
 
+Temporary chats (`sessions/.temporary-chats/`) retain enrichment, recall and
+observation tools. New observations and corrections carry `temporary-chat`.
+The common save path skips these sessions even on manual save, switch or shutdown;
+they create no archive or recency entry. After promotion the same Pi history under
+`sessions/adopted-chats/` uses normal archival, even for short exchanges.
+
 On session close or switch, the full session transcript is normalized (tool calls
 stripped, text extracted) and submitted to memstore via `proxy/submit_save`. Interactive
 sessions use the default `enqueue` shutdown policy: submission returns quickly and
@@ -200,7 +206,7 @@ conflict, because an incorrect automatic supersession would silently hide valid 
 
 ### `remember_session` — Manual session save
 
-Triggers an immediate session save to memstore (same as the automatic save on session close).
+Requests an immediate save using the same transcript policy as shutdown. Temporary chats return `stored: false`.
 
 ### `list_topics` / `load_topic` — Topic management
 

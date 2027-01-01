@@ -18,6 +18,13 @@ export interface PiSessionSyncOptions {
 }
 
 type PiSessionSummary = {
+  chat?: {
+    owner: string;
+    forumId: string;
+    title: string;
+    messageIds: string[];
+    files?: Record<string, { id: string; length: number }>;
+  };
   id: string;
   path: string;
   cwd?: string | null;
@@ -876,11 +883,13 @@ export class PiSessionSyncService {
       return { topicId: existing.topicId, sessionId: existing.sessionId, liveForumSession };
     }
     const neonId = this.ensureIdentity('Pi CLI', 'system', '/avatars/pi-cli.gif');
-    const forumId = this.targetForum(classification.target, classification.forumCwd);
+    const destination = summary.chat ? this.store.getForum(summary.chat.forumId) : null;
+    if (summary.chat && !destination) throw new Error('Chat destination missing');
+    const forumId = destination?.id ?? this.targetForum(classification.target, classification.forumCwd);
     const topicId = randomUUID();
     const sessionId = randomUUID();
     const createdAt = exported.session.timestamp ?? nowIso();
-    const title = titleFromText(firstUserText(exported.entries), `Pi session ${exported.session.id.slice(0, 8)}`);
+    const title = summary.chat?.title ?? titleFromText(firstUserText(exported.entries), `Pi session ${exported.session.id.slice(0, 8)}`);
     this.db
       .prepare(
         'insert into topics (id, forum_id, tenant_id, title, status, tags_json, robot_mode, created_by, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
@@ -888,12 +897,12 @@ export class PiSessionSyncService {
       .run(
         topicId,
         forumId,
-        null,
+        destination?.tenant_id ?? null,
         title,
         'open',
         JSON.stringify(['pi-sync', classification.kind]),
-        'manual',
-        neonId,
+        summary.chat ? 'auto' : 'manual',
+        summary.chat?.owner ?? neonId,
         createdAt,
         createdAt
       );
@@ -1250,6 +1259,7 @@ export class PiSessionSyncService {
 
   private async importMessages(exported: ExportedSession, target: SyncTarget, summary: PiSessionSummary): Promise<number> {
     const { topicId, sessionId } = target;
+    const chatMessageIds = new Set(summary.chat?.messageIds);
     const hadIndexedHead = Boolean(this.db.prepare('select 1 from pi_session_heads where pi_session_id = ?').get(exported.session.id));
     const hadMessageLinks = Boolean(this.db.prepare('select 1 from pi_message_links where pi_session_id = ? limit 1').get(exported.session.id));
     const freshImportedSession = !target.liveForumSession && !hadIndexedHead && !hadMessageLinks;
@@ -1331,7 +1341,8 @@ export class PiSessionSyncService {
       const isPostMessage = entry.type === 'message' && entry.hasVisibleText && (entry.role === 'user' || entry.role === 'assistant');
       if (!isPostMessage) continue;
 
-      const rawText = entry.text ?? '';
+      const upload = summary.chat?.files?.[entry.id];
+      const rawText = (entry.text ?? '').slice(0,upload?.length);
       const legacyAttachments = entry.role === 'assistant'
         ? parseLegacyAttachmentMarkers(rawText, entry.id)
         : { text: rawText, handoffs: [] };
@@ -1339,11 +1350,12 @@ export class PiSessionSyncService {
       if (!text.trim()) continue;
       const sourceKind = provenanceSourceKind(directProvenance);
       const subagentCompletion = entry.role === 'assistant' && sourceKind === 'subagent-completion';
-      const forumOrigin = directProvenance?.origin === 'forum'
+      const fromChat = chatMessageIds.has(entry.id);
+      const forumOrigin = !fromChat && (directProvenance?.origin === 'forum'
         || subagentCompletion
         || rawText.includes('[FORUM TURN]')
-        || (entry.role === 'assistant' && hasForumTrigger(entry));
-      const authorId = entry.role === 'user' ? neonId : robotId;
+        || (entry.role === 'assistant' && hasForumTrigger(entry)));
+      const authorId = entry.role === 'user' ? (fromChat && summary.chat ? summary.chat.owner : neonId) : robotId;
       const legacyMeta = parseJsonObject(link?.metadata_json ?? null);
       const legacyRepair = Boolean(link && (
         legacyMeta['skippedLiveForumPost']
@@ -1351,7 +1363,7 @@ export class PiSessionSyncService {
         || legacyMeta['seededFromLegacySkippedLiveForumPost']
       ));
       const provenanceTopicId = provenanceOriginTopicId(directProvenance);
-      const explicitPostId = subagentCompletion
+      const explicitPostId = fromChat ? null : subagentCompletion
         ? provenanceOriginPostId(directProvenance)
         : entry.role === 'user' ? (directProvenance?.postId ?? extractForumPostId(rawText)) : null;
       const explicitPost = explicitPostId && (!provenanceTopicId || provenanceTopicId === topicId)
@@ -1543,6 +1555,22 @@ export class PiSessionSyncService {
           role: entry.role,
           metadata: { ...metadata, externalContinuation: true },
         });
+      }
+      if (upload && summary.chat && entry.role === 'user') {
+        const file = this.store.getUserFile(upload.id);
+        const blob = this.store.getUserFileBlob(upload.id);
+        if (file?.identity_id === summary.chat.owner && blob?.state === 'ready' &&
+            (!file.expires_at || Date.parse(file.expires_at) > Date.now())) {
+          this.store.createAttachment({
+            postId,
+            filename: file.filename,
+            mimeType: file.mime_type,
+            sizeBytes: file.size_bytes,
+            storagePath: blob.storage_path,
+            sha256: blob.sha256,
+            ownerIdentityId: summary.chat.owner,
+          });
+        }
       }
       this.resolveAnomalies(
         exported.session.id,

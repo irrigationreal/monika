@@ -82,7 +82,7 @@ jobs:
         run: |
           tests/integration/fork-boundary-contract.sh
           cd services/forum
-          pnpm exec tsx --test ../../tests/integration/codemode-trace-contract.test.ts
+          pnpm exec tsx --test ../../tests/integration/codemode-trace-contract.test.ts ../../tests/integration/temporary-chat.test.ts
 
   # Gate job — branch protection should require this check.
   integration-checks:

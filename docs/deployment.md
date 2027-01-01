@@ -747,3 +747,19 @@ Further contracts:
 
 Do not restart the live Monika container from an active Pi session. Prepare the
 change and let the operator reconnect after a safe recreation.
+
+## Temporary Chat settings
+
+The Monika service accepts `MONIKA_CHAT_RETENTION_DAYS` (positive number, default
+`7`, measured from last send) and `MONIKA_CHAT_TITLE_MODEL` (optional
+`provider/model` for suggested thread titles). With no override, agentd looks for a
+small available model on the default provider; if unavailable or unsuccessful it
+uses the opening line. Title generation sends a bounded text excerpt when requesting
+promotion. Choose an authorized provider. Existing Compose installations can copy
+these environment entries from `compose.yaml.example`; no new volume is needed.
+
+Keep Pi sync enabled for promotion. Deploy coordinated Forum and Monika versions;
+older discovery implementations may not recognize the temporary exclusion. Before
+downgrading, protect the temporary namespace from legacy scanners. Consider backup
+retention separately: the normal sessions mount includes temporary chats.
+See [Temporary Monika Chat](forum.md#temporary-monika-chat) for user semantics.
