@@ -795,6 +795,7 @@ export interface TopicPostDispatchProjectionDto {
     dispatchId: string;
     postId: string;
     status: 'pending' | 'dispatching' | 'failed';
+    retrievingMemory?: boolean;
     attemptCount: number;
     nextAttemptAt: string | null;
     updatedAt: string;

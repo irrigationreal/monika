@@ -38,6 +38,11 @@ describe('PostDispatchProjectionService', () => {
     });
 
     const claimed = store.claimPostDispatch(dispatch.id, dispatch)!;
+    expect(
+      new PostDispatchProjectionService(store, (id) => id === dispatch.id).getTopicProjection(topic.id)
+    ).toMatchObject({
+      current: [{ dispatchId: dispatch.id, status: 'dispatching', attemptCount: 1, retrievingMemory: true }],
+    });
     store.markPostDispatchFailed(dispatch.id, claimed.claim_token!, 'transport outage', {
       retryAt: '2030-01-01T00:00:00.000Z',
       classification: 'transport',

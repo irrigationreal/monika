@@ -70,6 +70,9 @@ packages/
   post-dispatch creation also supplies that identity as agentd `creation_id` with `durable_session: true`, so a lost
   create response reopens the same anchored session. Non-dispatch operations never manufacture a missing canonical link;
   they may repair one only from a currently loaded conversation carrying canonical session ID and path.
+- Admin post dispatch status includes the first attempt. It distinguishes confirmed memory retrieval from waiting for
+  runtime confirmation and retains the attempt history and retry schedule. The optional `retrievingMemory` flag is
+  transient, never a durable acceptance marker. See `../../docs/forum.md` for timing and fallback behavior.
 - A canonical utterance is channel-neutral. One agent run may persist zero, one, or several ordered assistant messages;
   Pi's internal `agent_settled` is idle-only, and agentd maps it (including its cancellation flag) to wire
   `turn_completed`; neither asks the forum to publish a raw aggregate.

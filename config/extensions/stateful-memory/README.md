@@ -27,9 +27,13 @@ The addon includes:
 
 ### Memory Enrichment (First Message)
 
+The first user prompt in each loaded runtime triggers retrieval, including after
+an idle unload and reopen. The retrieved addon is cached in memory, not persisted
+as a substitute for fresh retrieval. Custom continuations do not trigger it.
+
 When the first user message arrives:
 
-1. Check memstore queue depth — if save jobs are pending, ask whether to wait.
+1. Check memstore queue depth — interactive sessions can ask whether to wait for pending saves.
 2. Search session transcripts and current observations with the user's prompt.
 3. Select up to five session snippets, preferring trunk sessions while retaining a
    historical custom-delegate or sleep-fork result when useful, plus up to three
@@ -37,6 +41,14 @@ When the first user message arrives:
 4. Enforce a 6000-byte aggregate budget and cache the result for the session.
 5. Rebuild the first turn's prompt addon after retrieval so enrichment is available
    immediately rather than one turn late.
+
+Both automatic searches use the full prompt and a 180-second RPC timeout each.
+They are submitted together on one serial socket; the observation request can
+wait behind session search. Manual recall retains the ordinary 60-second timeout.
+Search errors still allow the turn to proceed with available context. While
+retrieving, the extension emits `monika:memory-retrieval` locally at start, every
+five seconds and on exit (boolean active flag only). Headless timing logs include
+elapsed milliseconds and counts, not the query or results.
 
 Enrichment never hydrates complete session transcripts. Session search snippets come
 from FTS5's matching window; observation bodies are capped independently.

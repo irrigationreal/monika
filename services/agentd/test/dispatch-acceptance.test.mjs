@@ -146,3 +146,38 @@ test('message route returns a marked rejection when the SDK omits preflight call
   assert.equal(body.dispatch_acceptance, DISPATCH_NOT_ACCEPTED);
   assert.match(body.message, /API key|credentials/i);
 });
+
+test('runtime retrieval events report the pending dispatch without accepting it', async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), 'agentd-progress-'));
+  const port = await unusedPort();
+  const extensions = path.join(root, 'agent', 'extensions');
+  await mkdir(extensions, { recursive: true });
+  await writeFile(path.join(extensions, 'progress.js'), `export default function (pi) {
+    pi.on('input', () => {
+      pi.events.emit('monika:memory-retrieval', true);
+      pi.events.emit('monika:memory-retrieval', false);
+      return { action: 'continue' };
+    });
+  }`);
+  const child = await startAgentd(root, port);
+  const controller = new AbortController();
+  t.after(async () => {
+    controller.abort();
+    await stopAgentd(child);
+    await rm(root, { recursive: true, force: true });
+  });
+  const base = `http://127.0.0.1:${port}/v1/conversations`;
+  const created = await (await fetch(base, { method: 'POST', body: JSON.stringify({ cwd: root, model: 'preflight-fixture/no-auth' }) })).json();
+  const url = `${base}/${created.conversation.conversation_id}`;
+  const events = await fetch(`${url}/events`, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]) });
+  const reader = events.body.pipeThrough(new TextDecoderStream()).getReader();
+  const response = await fetch(`${url}/messages`, { method: 'POST', body: JSON.stringify({ content: 'hello', dispatch_id: 'progress-test', generation: 0 }) });
+  assert.equal((await response.json()).dispatch_acceptance, DISPATCH_NOT_ACCEPTED);
+  let wire = '';
+  while (!wire.includes('"active":false')) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    wire += value;
+  }
+  assert.match(wire, /event: memory_retrieval\ndata: \{"dispatch_id":"progress-test","active":true\}/);
+});

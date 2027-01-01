@@ -855,6 +855,10 @@ export class EchsBridge {
     return health?.ok === true && health.status === 'healthy';
   }
 
+  isRetrievingMemory(dispatchId: string): boolean {
+    return this.client.isRetrievingMemory(dispatchId);
+  }
+
   async getSubagentWorkload(): Promise<EchsSubagentWorkload> {
     return this.client.getSubagentWorkload();
   }

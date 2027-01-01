@@ -186,6 +186,10 @@ export class AgentBridge {
     return this.echs.checkReadiness();
   }
 
+  isRetrievingMemory(dispatchId: string): boolean {
+    return this.echs.isRetrievingMemory(dispatchId);
+  }
+
   async getSubagentWorkload(): Promise<EchsSubagentWorkload> {
     return this.echs.getSubagentWorkload();
   }

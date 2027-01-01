@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -661,4 +662,49 @@ func TestMemstore(t *testing.T) {
 	}
 
 	fmt.Printf("All tests passed. Final entry count: %d\n", finalTotal)
+}
+
+func TestRankBeforeSnippetsMatchesOriginalSearch(t *testing.T) {
+	p := newProxy("", t.TempDir())
+	if err := p.openDB(); err != nil {
+		t.Fatal(err)
+	}
+	defer p.db.Close()
+	for i := 0; i < 36; i++ {
+		body := strings.Repeat("walking through the forest. ", i%8+1) + strings.Repeat("quiet river ", 40) + "distant signal"
+		if _, err := p.db.Exec(`INSERT INTO entries(title, body, depth, tags) VALUES (?, ?, ?, ?)`, fmt.Sprintf("river %d", i%3), body, i%3, []string{`["keep"]`, `["skip"]`}[i%2]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	query := strings.Repeat("walk walking forest signal river ", 12)
+	fts, _ := preprocessQuery(query)
+	args, _ := json.Marshal(map[string]any{"query": query, "depth": 1, "tag": "keep", "limit": 7})
+	result, err := p.toolSearch(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := result.(map[string]any)["entries"].([]map[string]any)
+	rows, err := p.db.Query(`SELECT e.id, bm25(entries_fts, 1.0, 5.0, 0.5) AS score,
+ snippet(entries_fts, 1, '', '', '...', 40) FROM entries_fts JOIN entries e ON e.id = entries_fts.rowid
+ WHERE entries_fts MATCH ? AND e.depth <= 1 AND EXISTS (SELECT 1 FROM json_each(e.tags) WHERE value='keep') ORDER BY score LIMIT 7`, fts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	n := 0
+	for rows.Next() {
+		var id int
+		var score float64
+		var snippet string
+		if err := rows.Scan(&id, &score, &snippet); err != nil {
+			t.Fatal(err)
+		}
+		if n >= len(got) || got[n]["id"] != id || got[n]["score"] != score || got[n]["snippet"] != snippet {
+			t.Fatalf("rank %d differs from original search", n)
+		}
+		n++
+	}
+	if rows.Err() != nil || n != 7 || len(got) != n {
+		t.Fatalf("original=%d optimized=%d err=%v", n, len(got), rows.Err())
+	}
 }

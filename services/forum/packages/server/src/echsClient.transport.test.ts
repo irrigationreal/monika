@@ -108,3 +108,52 @@ describe('EchsClient transport errors', () => {
     );
   });
 });
+
+it('renews only the matching preflight on live retrieval and expires stale progress', async () => {
+  vi.useFakeTimers();
+  const client = new EchsClient({ baseUrl: 'http://agentd.invalid' });
+  const stream = new TransformStream<Uint8Array, Uint8Array>();
+  const writer = stream.writable.getWriter();
+  const post = Promise.withResolvers<Response>();
+  let signal!: AbortSignal;
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce(new Response(stream.readable))
+      .mockImplementation((_url, init) => {
+        signal = init.signal;
+        return post.promise;
+      })
+  );
+  const sub = client.subscribeConversation('thread', vi.fn());
+  const pulse = async (id: string, active = true) => {
+    await writer.write(
+      new TextEncoder().encode(`event: memory_retrieval\ndata: ${JSON.stringify({ dispatch_id: id, active })}\n\n`)
+    );
+    await vi.advanceTimersByTimeAsync(0);
+  };
+  try {
+    const result = client.enqueueConversationMessage('thread', 'text', { dispatchId: 'current' });
+    await vi.advanceTimersByTimeAsync(20_000);
+    await pulse('other');
+    expect(client.isRetrievingMemory('current')).toBe(false);
+    await pulse('current');
+    expect(client.isRetrievingMemory('current')).toBe(true);
+    await vi.advanceTimersByTimeAsync(13_000);
+    expect(signal.aborted).toBe(false);
+    expect(client.isRetrievingMemory('current')).toBe(false);
+    await pulse('current');
+    await pulse('current', false);
+    expect(client.isRetrievingMemory('current')).toBe(false);
+    post.resolve(Response.json({ message_id: 'current' }));
+    await result;
+    await pulse('current');
+    expect(client.isRetrievingMemory('current')).toBe(false);
+  } finally {
+    sub.close();
+    await writer.close();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});

@@ -134,7 +134,7 @@ export function registerRobotRoutes({
 }): void {
   const { getCurrentUser, requireScope, canPostTopic, requireTopicVisible, requireAdmin, getIdentityFromRequest } =
     access;
-  const postDispatchProjection = new PostDispatchProjectionService(store);
+  const postDispatchProjection = new PostDispatchProjectionService(store, (id) => codex.isRetrievingMemory(id));
 
   function canViewTraceDetails(request: Parameters<typeof getCurrentUser>[0]): boolean {
     return getIdentityFromRequest(request)?.kind === 'admin';

@@ -124,9 +124,9 @@ export class MemstoreClient {
    * @param {number} [opts.limit] — Max results (default varies by server)
    * @returns {Promise<{entries: object[], results: object[]}>}
    */
-  async search(query, opts = {}) {
+  async search(query, opts = {}, { timeoutMs } = {}) {
     const args = { query, ...opts };
-    return this.#callTool("memstore_search", args);
+    return this.#callTool("memstore_search", args, { timeoutMs });
   }
 
   /**
@@ -249,8 +249,8 @@ export class MemstoreClient {
    * @param {boolean} [opts.include_historical] — Include superseded and retracted observations
    * @returns {Promise<{observations: Array<{id: number, entity_type: string, entity_name: string, body: string, tags: string[], created_at: string, score: number}>}>}
    */
-  async searchObservations(query, opts = {}) {
-    return this.#callTool("memstore_search_observations", { query, ...opts });
+  async searchObservations(query, opts = {}, { timeoutMs } = {}) {
+    return this.#callTool("memstore_search_observations", { query, ...opts }, { timeoutMs });
   }
 
   /**

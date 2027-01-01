@@ -184,6 +184,17 @@ function normalizeWorkdir(config: Record<string, unknown>): Record<string, unkno
 }
 
 export class EchsClient {
+  private readonly preflights = new Map<string, {
+    conversationId: string;
+    lastProgress: number | null;
+    refresh: () => void;
+  }>();
+
+  isRetrievingMemory(dispatchId: string): boolean {
+    const at = this.preflights.get(dispatchId)?.lastProgress;
+    return at != null && Date.now() - at < 12_000;
+  }
+
   private readonly baseUrl: string;
   private readonly apiToken: string | null;
 
@@ -544,6 +555,7 @@ export class EchsClient {
       method: 'POST',
       body: payload,
       timeoutMs: 30_000,
+      preflight: opts?.dispatchId ? { dispatchId: opts.dispatchId, conversationId } : undefined,
     })) as {
       message_id: string;
       thread_id?: string | null;
@@ -747,7 +759,18 @@ export class EchsClient {
     onEvent: (event: EchsEvent) => void,
     opts?: { lastEventId?: string | null; retryDelayMs?: number }
   ): { close: () => void; ready: Promise<void> } {
-    return this.subscribeStream(`/v1/conversations/${conversationId}/events`, onEvent, opts);
+    return this.subscribeStream(`/v1/conversations/${conversationId}/events`, (event) => {
+      if (event.event === 'memory_retrieval') {
+        const data = event.data as { dispatch_id?: string; active?: boolean } | null;
+        const flight = data?.dispatch_id && this.preflights.get(data.dispatch_id);
+        if (flight && flight.conversationId === conversationId) {
+          flight.lastProgress = data?.active === true ? Date.now() : null;
+          if (flight.lastProgress !== null) flight.refresh();
+        }
+        return;
+      }
+      onEvent(event);
+    }, opts);
   }
 
   subscribe(
@@ -760,7 +783,7 @@ export class EchsClient {
 
   private async request(
     path: string,
-    opts?: { method?: string; body?: Record<string, unknown>; timeoutMs?: number }
+    opts?: { method?: string; body?: Record<string, unknown>; timeoutMs?: number; preflight?: { dispatchId: string; conversationId: string } | undefined }
   ): Promise<unknown> {
     const method = opts?.method ?? 'GET';
     const headers: Record<string, string> = { Accept: 'application/json' };
@@ -770,6 +793,16 @@ export class EchsClient {
     if (opts?.body) fetchInit.body = JSON.stringify(opts.body);
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), opts?.timeoutMs ?? 30_000);
+    // Only a live, dispatch-scoped signal renews the normal 30s silence
+    // timeout. Bound renewals below the five-minute stale-claim boundary.
+    const preflight = opts?.preflight;
+    const started = Date.now();
+    const flight = preflight && {
+      conversationId: preflight.conversationId,
+      lastProgress: null,
+      refresh: () => { if (Date.now() - started < 200_000) timeout.refresh(); },
+    };
+    if (preflight && flight) this.preflights.set(preflight.dispatchId, flight);
     fetchInit.signal = controller.signal;
     let response: Response;
     let text: string;
@@ -777,8 +810,10 @@ export class EchsClient {
       response = await fetch(`${this.baseUrl}${path.startsWith('/') ? path : `/${path}`}`, fetchInit);
       text = await response.text();
     } catch (error) {
-      throw new EchsTransportError('Agent runtime transport is unavailable', null, { cause: error });
+      const message = preflight && controller.signal.aborted ? 'Runtime confirmation timed out' : 'Agent runtime transport is unavailable';
+      throw new EchsTransportError(message, null, { cause: error });
     } finally {
+      if (preflight && this.preflights.get(preflight.dispatchId) === flight) this.preflights.delete(preflight.dispatchId);
       clearTimeout(timeout);
     }
     const data = text ? safeJsonParse(text) : null;

@@ -10726,6 +10726,9 @@
                               "failed"
                             ]
                           },
+                          "retrievingMemory": {
+                            "type": "boolean"
+                          },
                           "attemptCount": {
                             "type": "integer",
                             "minimum": 0

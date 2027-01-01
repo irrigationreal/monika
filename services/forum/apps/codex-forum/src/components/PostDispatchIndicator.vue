@@ -19,14 +19,32 @@ const attempts = computed(() => {
   const dispatchId = current.value?.dispatchId ?? props.projection.attempts.find((item) => item.dispatchId)?.dispatchId;
   return dispatchId ? props.projection.attempts.filter((item) => item.dispatchId === dispatchId) : [];
 });
-const label = computed(() => (current.value?.status === 'failed' ? 'Dispatch failed' : 'Dispatch delayed'));
+const waiting = computed(() => {
+  const row = current.value;
+  return (
+    row?.status === 'dispatching' ||
+    (row?.status === 'pending' &&
+      attempts.value.some(
+        (attempt) =>
+          attempt.attemptNumber === row.attemptCount &&
+          attempt.event === 'retry_scheduled' &&
+          attempt.classification === 'transport'
+      ))
+  );
+});
+const label = computed(() => {
+  if (current.value?.status === 'failed') return 'Dispatch failed';
+  if (current.value?.status === 'dispatching' && current.value.retrievingMemory)
+    return 'Reply saved · retrieving relevant memories…';
+  return waiting.value ? 'Reply saved · waiting for runtime confirmation' : 'Dispatch delayed';
+});
 function when(value: string): string {
   return new Date(value).toLocaleString();
 }
 </script>
 
 <template>
-  <aside v-if="current" class="vb-dispatch-indicator" role="status" :data-post-id="postId">
+  <aside v-if="current" class="vb-dispatch-indicator" :class="{ waiting }" role="status" :data-post-id="postId">
     <div>
       <strong>{{ label }}</strong>
       <span> · attempt {{ current.attemptCount }}</span>
@@ -63,6 +81,12 @@ function when(value: string): string {
   border: 1px solid #b87800;
   background: #fff5d6;
   color: #5e3b00;
+}
+.vb-dispatch-indicator.waiting {
+  color: inherit;
+  background: transparent;
+  border: none;
+  padding: 0;
 }
 .vb-dispatch-indicator > div {
   display: inline;
