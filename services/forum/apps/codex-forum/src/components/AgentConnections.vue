@@ -64,7 +64,7 @@ onMounted(refresh);
   </section>
 </template>
 <style scoped>
-.agent-connections { padding: 1rem; border: 1px solid var(--border); margin-bottom: 1rem; overflow-wrap: anywhere; }
+.agent-connections { padding: 1rem; border: 1px solid var(--border-muted); margin-bottom: 1rem; overflow-wrap: anywhere; }
 form { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; margin: 1rem 0; }
 label { display: grid; gap: .25rem; }
 input, select { padding: .4rem; max-width: 100%; }

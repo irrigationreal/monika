@@ -515,3 +515,7 @@ The upgrade rehearsal also signs an actual disposable commit through the
 runtime CLI. `tests/smoke/credentiald-signing.sh <credentiald-image>` separately
 verifies the detached signature and inspects an ephemeral SSH certificate.
 Neither test needs an external account or production key.
+
+`tests/smoke/credentiald-transport.sh <runtime-image>` uses a disposable,
+networkless TLS fixture to check authenticated smart HTTP push/fetch and a
+forge API request. It does not connect to a real provider.
