@@ -63,7 +63,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/files', name: 'user.files', component: UserFilesView, meta: { title: 'User Files' } },
   { path: '/secrets', name: 'user.secrets', component: SecretsView, meta: { title: 'Secrets', requiresAuth: true } },
   { path: '/admin', name: 'admin', component: AdminView, meta: { title: 'Admin Panel', requiresAdmin: true } },
-  { path: '/admin/secrets', name: 'admin.secrets', component: AdminSecretsView, meta: { title: 'Secret Metadata', requiresAdmin: true } },
+  { path: '/admin/secrets', name: 'admin.secrets', component: AdminSecretsView, meta: { title: 'Secrets and agent connections', requiresAdmin: true } },
   {
     path: '/admin/analytics',
     name: 'admin.analytics',

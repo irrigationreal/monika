@@ -3,7 +3,7 @@ import { ref, computed, onMounted, watch, type ObjectDirective } from 'vue';
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router';
 import { useForumState } from '../composables/useForumState';
 import MessageTemplateManager from '../components/MessageTemplateManager.vue';
-import SecretManagementPanel from '../components/SecretManagementPanel.vue';
+import AdminSecretsView from './AdminSecretsView.vue';
 import {
   api,
   type ForumDto,
@@ -3844,7 +3844,7 @@ onMounted(async () => {
 
       <!-- Secrets Tab -->
       <div v-if="activeTab === 'secrets'" class="vb-admin-section-panel">
-        <SecretManagementPanel admin />
+        <AdminSecretsView />
       </div>
 
       <!-- Robot Automations Tab -->

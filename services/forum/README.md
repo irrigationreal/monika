@@ -210,7 +210,11 @@ surfaces, limits, security boundaries, export behavior, and upgrade validation.
 
 ## Forum-managed secrets
 
-`/secrets` is a browser-session-only write-only credential-management surface. Secret values go to the configured authenticated backend (agentd by default, or [credentiald](../credentiald/README.md)) for AES-256-GCM custody. With credentiald the admin panel also manages separate runtime connections; forum SQLite stores only ownership and redacted metadata. List/detail/admin responses never return plaintext, and API-key or impersonation authentication is rejected. Users can create, replace, disable, and delete their own secrets; administrators can inspect metadata and manage any stored secret without reading its value. Expiration and disabled state prevent future broker operations. Post-dispatch grant attachment is not yet enabled.
+`/secrets` is a browser-session-only write-only credential-management surface. Secret values go to the configured authenticated backend (agentd by default, or [credentiald](../credentiald/README.md)) for AES-256-GCM custody. Forum SQLite stores only ownership and redacted metadata. List/detail/admin responses never return plaintext, and API-key or impersonation authentication is rejected. Users can create, replace, disable, and delete their own secrets; administrators can inspect metadata and manage any stored secret without reading its value. Expiration and disabled state prevent future broker operations. Post-dispatch grant attachment is not yet enabled.
+
+**Admin → Secrets** (`/admin?section=secrets`, also `/admin/secrets`) separates shared agent connections from personal records. The personal list includes all owners for admins; adding a secret there creates a record for the signed-in admin. Replacing a secret preserves its owner and disabled state. Expiration times use the browser’s local time.
+
+With credentiald, choose **Connect** or **Replace** beside a provider in **Agent connections**. All trusted runtime sessions can use that connection. **Remove** deletes the local connection, not the provider credential. Revoke tokens separately. If a change cannot be confirmed, refresh before retrying. See [enrollment and verification](../credentiald/README.md#agent-operations).
 
 
 Topic pages keep a single Quick Reply composer in the account's selected inline or viewport-bottom docked style. The

@@ -4,8 +4,8 @@ import SecretManagementPanel from '../components/SecretManagementPanel.vue';
 </script>
 
 <template>
-  <main class="vb-admin-content">
+  <div class="content-page secrets-admin">
     <AgentConnections />
     <SecretManagementPanel admin />
-  </main>
+  </div>
 </template>
