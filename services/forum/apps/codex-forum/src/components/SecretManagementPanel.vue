@@ -21,7 +21,7 @@ const heading = computed(() => (props.admin ? 'Secret Management' : 'My Secrets'
 const description = computed(() =>
   props.admin
     ? 'Manage encrypted credentials for the deployment. Values are write-only and are never returned after saving.'
-    : 'Store credentials for later brokered use. Values are encrypted by agentd and are never shown after saving.'
+    : 'Store credentials for later brokered use. Values are encrypted at rest and are never shown after saving.'
 );
 
 function resetForm(): void {

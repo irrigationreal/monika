@@ -503,3 +503,10 @@ reopening a disposable volume without a network or host data mounts. See
 `tests/smoke/credentiald-compose.sh <image>` uses the Compose overlay with a
 Node protocol fixture instead of a production Forum and reopens an offline copy
 of the credential database. It does not exercise a complete stack upgrade.
+
+`tests/smoke/credentiald-upgrade.sh RUNTIME_IMAGE FORUM_IMAGE CREDENTIALD_IMAGE`
+uses three local images with private networks, disposable state and no published
+ports. It seeds the legacy client and synthetic Forum metadata, rejects an
+inconsistent copy, migrates offline, checks workspace masks, exercises the new
+Forum client, then reopens the untouched legacy store. It does not exercise
+browser login, merge concurrent writes, or test external provider access.

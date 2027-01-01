@@ -54,3 +54,24 @@ base deployment does not opt in. The deployment script includes the overlay
 when `MONIKA_DEPLOY_CREDENTIALD=1`. **External data is not covered by the
 existing checkout-only backup.** Do not use this layout for production until
 capture, coordinated restore and host-side recovery have been rehearsed.
+
+### Stanza rehearsal
+
+`scripts/prepare-credentiald SNAPSHOT NEW_DIRECTORY LOCAL_IMAGE` expects only
+an offline Forum `data.db` plus its matching WAL/SHM, and, if legacy records
+exist, `secrets.json` and `key` as described above. Never use the live database.
+The tool builds a private sibling directory, checks records against Forum IDs,
+owner references, names, tags, expiry and disabled state, and publishes only a
+new directory. It neither updates Compose nor starts a service. Preserve the
+original snapshot and remove transient copies from private staging after use.
+
+The proposed Stanza layout is different from the external development path:
+`runtime/credentiald` travels with the checkout recovery unit. When its
+`enabled` marker exists, `deploy-if-safe` loads `compose.credentiald-stanza.yaml`
+then `compose.credentiald.yaml`. Do not use plain Compose commands that omit
+these overlays after migration. The Stanza overlay assumes the only workspace
+alias is `/workspace/monika/runtime`, masks it in both clients and disables
+legacy agentd custody. Check for other mounts, alternate paths and stale
+legacy key material before any production activation. The overlay is not a
+sandbox against a host administrator. Install the host backup integration and
+verify an isolated restore before rollout. **No production activation yet.**

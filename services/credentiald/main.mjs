@@ -1,3 +1,4 @@
+import { reconcile } from './migrate.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 import { decodeKey, openStore } from './store.mjs';
 import { managementServer } from './server.mjs';
@@ -10,6 +11,8 @@ const store = openStore(file, decodeKey(readFileSync('/keys/root', 'utf8')), { i
 try {
   switch (command) {
     case 'init': case 'verify': console.log('Verified records:', store.verify()); break;
+    case 'reconcile': console.log('Matched records:', reconcile(store, '/legacy')); break;
+    case 'migrate': console.log('Matched records:', reconcile(store, '/legacy', { importRecords: true })); break;
     case 'import': console.log('Imported records:', store.importLegacy('/legacy/secrets.json', decodeKey(readFileSync('/legacy/key', 'utf8')))); break;
     case 'serve': {
       const server = managementServer(store, readFileSync('/keys/management', 'utf8').trim());

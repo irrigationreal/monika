@@ -61,6 +61,11 @@ FORUM_UPDATE_NEEDED=0
 CREDENTIALD_UPDATE_NEEDED=0
 COMPOSE_ARGS=(-f "$COMPOSE_FILE")
 MANAGED_SERVICES=(monika forum)
+if [ -e "$ROOT/runtime/credentiald/enabled" ]; then
+  export MONIKA_DEPLOY_CREDENTIALD=1 MONIKA_CREDENTIALD_HOME="$ROOT/runtime/credentiald"
+  export MONIKA_CREDENTIALD_UID="$(id -u)" MONIKA_CREDENTIALD_GID="$(id -g)"
+  COMPOSE_ARGS+=(-f "$ROOT/compose.credentiald-stanza.yaml")
+fi
 if [ "${MONIKA_DEPLOY_CREDENTIALD:-0}" = 1 ]; then
   MANAGED_SERVICES+=(credentiald)
   COMPOSE_ARGS+=(-f "$ROOT/compose.credentiald.yaml")

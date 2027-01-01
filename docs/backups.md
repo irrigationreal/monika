@@ -223,10 +223,16 @@ than disabling validation.
 
 ### Credential custody preview
 
-The optional `compose.credentiald.yaml` preview uses an external private
-`MONIKA_CREDENTIALD_HOME`. The checkout-only capture described above does **not**
-protect this location. Do not migrate production until the capture contract
-covers the store, a matching Forum database and protected recovery keys. An
-isolated restore must run credentiald `verify` with the recovered root; SQLite
-integrity alone cannot verify that records decrypt. Never attach a restored
-instance to production operations during a drill.
+External `MONIKA_CREDENTIALD_HOME` paths are **not** backed up. The Stanza
+plan instead puts the sealed store and keys in `runtime/credentiald`, inside
+both the local capsule and the existing Btrfs selection. The Stanza overlay
+must hide `/workspace/monika/runtime` from both clients, including the local
+archives. A decrypted archive is equivalent to access to the keys. Keep a
+protected independent copy of the recovery root.
+
+Before enabling, install the companion [Shadowsea backup change](https://github.com/tymasconfederation/shadowsea/pull/60).
+Restore all components to isolated scratch, never against live writers. Run
+`verify` with the recovered store and root, then `reconcile` with an offline
+copy of the matching Forum database and its WAL at `/legacy`. An integrity
+check alone does not demonstrate decryptability. Account for provider-side
+revocations and rotations before restoring any operational access.
