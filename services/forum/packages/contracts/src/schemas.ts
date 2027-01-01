@@ -928,6 +928,7 @@ export const TopicPostDispatchProjectionDtoSchema: z.ZodType<TopicPostDispatchPr
       dispatchId: z.string(),
       postId: z.string(),
       status: z.enum(['pending', 'dispatching', 'failed']),
+      retrievingMemory: z.boolean().optional(),
       attemptCount: z.number().int().nonnegative(),
       nextAttemptAt: z.string().nullable(),
       updatedAt: z.string(),

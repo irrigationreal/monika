@@ -83,6 +83,28 @@ describe('durable post dispatch recovery fence', () => {
     expect(store.getPostDispatch(disable.id)?.status).toBe('dispatched');
   });
 
+  it('keeps other topics moving during a slow preflight and joins it at shutdown', async () => {
+    const { topic, session, post, author } = fixture();
+    store.createPostDispatch({ topicId: topic.id, sessionId: session.id, postId: post.id });
+    const slow = Promise.withResolvers<void>();
+    const agent = { dispatchPostToAgent: vi.fn().mockReturnValueOnce(slow.promise).mockResolvedValue(undefined) };
+    const service = new PostDispatchService(store, agent as any, { maxConcurrent: 2 });
+    const first = processOnce(service);
+    const other = store.createTopic({ forumId: topic.forum_id, title: 'Other', body: 'initial', authorId: author.id }).topic;
+    const otherPost = store.createPost({ topicId: other.id, authorId: author.id, body: 'fast' });
+    const fast = store.createPostDispatch({ topicId: other.id, sessionId: store.ensureSession({ topicId: other.id }).id, postId: otherPost.id });
+    await processOnce(service);
+    expect(store.getPostDispatch(fast.id)?.status).toBe('dispatched');
+    expect(agent.dispatchPostToAgent).toHaveBeenCalledTimes(2);
+    const done = vi.fn();
+    const closing = service.stop().then(done);
+    await Promise.resolve();
+    expect(done).not.toHaveBeenCalled();
+    slow.resolve();
+    await Promise.all([first, closing]);
+    expect(done).toHaveBeenCalledOnce();
+  });
+
   it('does not let a newer due dispatch bypass a delayed ordered head', () => {
     const { topic, session, post, author } = fixture();
     const head = store.createPostDispatch({ topicId: topic.id, sessionId: session.id, postId: post.id });

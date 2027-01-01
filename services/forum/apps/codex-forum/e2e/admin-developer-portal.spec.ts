@@ -737,7 +737,7 @@ test('admin manages developer portal API keys and impersonation tokens', async (
       body: JSON.stringify({
         label: 'E2E Impersonation',
         displayName: 'Atlas',
-        expiresAt: new Date().toISOString()
+        expiresAt: '2031-06-15T12:00:00.000Z'
       })
     });
   });
@@ -751,7 +751,7 @@ test('admin manages developer portal API keys and impersonation tokens', async (
   await expect(impersonationRow).toContainText('Atlas');
   await expect(impersonationRow).toContainText('read, write');
   await expect(impersonationRow.locator('td').nth(2)).toHaveText(/imp_.*\.\.\./);
-  await expect(impersonationRow).toContainText('2026');
+  await expect(impersonationRow.locator('td').nth(5)).toContainText('2031');
 });
 
 test('non-admin users are redirected from admin and see gated developer features', async ({ page }) => {

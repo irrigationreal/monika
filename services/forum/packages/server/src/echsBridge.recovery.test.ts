@@ -18,6 +18,7 @@ describe('passive ECHS startup reconciliation', () => {
       method: 'POST',
       body: { mode: 'queue', content: 'work', message_id: 'dispatch-1', dispatch_id: 'dispatch-1', generation: 7 },
       timeoutMs: 30_000,
+      preflight: { dispatchId: 'dispatch-1', conversationId: 'conversation-1' },
     });
     expect(result).toMatchObject({ messageId: 'dispatch-1', deduplicated: true, dispatchDisposition: 'handled' });
   });

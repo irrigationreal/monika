@@ -32,7 +32,7 @@ function isStaleDispatching(row: PostDispatchRow): boolean {
 
 export class PostDispatchService {
   private timer: ReturnType<typeof setInterval> | null = null;
-  private running = false;
+  private runningBatches = 0;
   private stopped = true;
   private readonly stopWaiters: (() => void)[] = [];
   private readonly activeTopics = new Set<string>();
@@ -57,7 +57,7 @@ export class PostDispatchService {
     this.stopped = true;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
-    if (!this.running) return;
+    if (!this.runningBatches) return;
     await new Promise<void>((resolve) => this.stopWaiters.push(resolve));
   }
 
@@ -74,15 +74,19 @@ export class PostDispatchService {
   }
 
   private async processDue(): Promise<void> {
-    if (this.stopped || this.running) return;
-    this.running = true;
+    // A slow preflight holds its topic and one slot, not the entire scheduler.
+    // Selection and reservation are synchronous until dispatch's first await.
+    if (this.stopped) return;
+    this.runningBatches++;
     try {
       const maxConcurrent = Math.max(1, Math.trunc(this.opts.maxConcurrent ?? DEFAULT_MAX_CONCURRENT));
+      const available = maxConcurrent - this.activeTopics.size;
+      if (available <= 0) return;
       const due = this.store.listDuePostDispatches(maxConcurrent * 4);
       const selected: PostDispatchRow[] = [];
       const seenTopics = new Set<string>();
       for (const row of due) {
-        if (selected.length >= maxConcurrent) break;
+        if (selected.length >= available) break;
         if (this.activeTopics.has(row.topic_id) || seenTopics.has(row.topic_id)) continue;
         if (row.status === 'dispatching' && !isStaleDispatching(row)) continue;
         const pendingForTopic = this.store.listPendingPostDispatchesForTopic(row.topic_id);
@@ -99,10 +103,12 @@ export class PostDispatchService {
         selected.push(earliest);
         seenTopics.add(earliest.topic_id);
       }
-      await Promise.all(selected.map((row) => this.dispatch(row)));
+      const results = await Promise.allSettled(selected.map((row) => this.dispatch(row)));
+      for (const result of results) if (result.status === 'rejected') throw result.reason;
     } finally {
-      this.running = false;
-      for (const resolve of this.stopWaiters.splice(0)) resolve();
+      if (--this.runningBatches === 0) {
+        for (const resolve of this.stopWaiters.splice(0)) resolve();
+      }
     }
   }
 

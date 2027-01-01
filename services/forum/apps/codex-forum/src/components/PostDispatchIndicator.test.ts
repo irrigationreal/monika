@@ -50,6 +50,21 @@ describe('PostDispatchIndicator', () => {
     expect(wrapper.text()).not.toContain('secret other error');
   });
 
+  it('distinguishes live retrieval from an unconfirmed attempt or transport retry', async () => {
+    const row = { ...projection.current[0]!, attemptCount: 1 };
+    const wrapper = mount(PostDispatchIndicator, {
+      props: { postId: 'post-1', projection: { ...projection, current: [row] } },
+    });
+    expect(wrapper.text()).toContain('waiting for runtime confirmation');
+    expect(wrapper.text()).toContain('retry');
+    const active = { ...row, status: 'dispatching' as const, nextAttemptAt: null };
+    await wrapper.setProps({ projection: { ...projection, current: [{ ...active, retrievingMemory: true }] } });
+    expect(wrapper.text()).toContain('retrieving relevant memories');
+    await wrapper.setProps({ projection: { ...projection, current: [active] } });
+    expect(wrapper.text()).toContain('waiting for runtime confirmation');
+    expect(wrapper.text()).not.toContain('retry');
+  });
+
   it('exposes terminal retry with loading and error feedback', async () => {
     const failedProjection = {
       ...projection,

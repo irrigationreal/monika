@@ -5,21 +5,23 @@ import type { TopicPostDispatchProjection } from '@irrigationreal/codex-forum-co
 import type { ForumStore } from '../store';
 
 export class PostDispatchProjectionService {
-  constructor(private readonly store: ForumStore) {}
+  constructor(
+    private readonly store: ForumStore,
+    private readonly retrieving: (dispatchId: string) => boolean = () => false
+  ) {}
 
   getTopicProjection(topicId: string, historyLimit = 100): TopicPostDispatchProjection {
     const rows = this.store.listPostDispatchesForTopic(topicId);
     const current = rows
       .filter(
         (row) =>
-          row.status === 'failed' ||
-          (row.status === 'pending' && row.attempt_count > 0) ||
-          (row.status === 'dispatching' && row.attempt_count > 1)
+          row.status === 'failed' || (row.status === 'pending' && row.attempt_count > 0) || row.status === 'dispatching'
       )
       .map((row) => ({
         dispatchId: row.id,
         postId: row.post_id,
         status: row.status as 'pending' | 'dispatching' | 'failed',
+        retrievingMemory: row.status === 'dispatching' && this.retrieving(row.id),
         attemptCount: row.attempt_count,
         nextAttemptAt: row.next_attempt_at,
         updatedAt: row.updated_at,

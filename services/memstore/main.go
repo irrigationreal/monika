@@ -348,10 +348,10 @@ func (p *proxy) toolSearch(args json.RawMessage) (any, error) {
 		return map[string]any{"entries": []any{}}, nil
 	}
 
-	// Build query dynamically
-	querySQL := `SELECT e.id, e.depth, e.title, e.origin, e.tags, e.created_at,
-       bm25(entries_fts, 1.0, 5.0, 0.5) AS score,
-       snippet(entries_fts, 1, '', '', '...', 40) AS snippet
+	// snippet() scores windows for every match instance. Materialize the full
+	// BM25 ranking first so even provisional top-N rows never pay that cost.
+	querySQL := `WITH winners AS MATERIALIZED (
+SELECT e.id, bm25(entries_fts, 1.0, 5.0, 0.5) AS score
 FROM entries_fts
 JOIN entries e ON e.id = entries_fts.rowid
 WHERE entries_fts MATCH ?`
@@ -367,8 +367,16 @@ WHERE entries_fts MATCH ?`
 		queryArgs = append(queryArgs, params.Tag)
 	}
 
-	querySQL += " ORDER BY score LIMIT ?"
-	queryArgs = append(queryArgs, params.Limit)
+	// CROSS JOIN keeps winners outermost; the second MATCH supplies the exact
+	// original FTS context to snippet() in the same SQLite read snapshot.
+	querySQL += ` ORDER BY score, e.id LIMIT ?)
+SELECT e.id, e.depth, e.title, e.origin, e.tags, e.created_at, w.score,
+       snippet(entries_fts, 1, '', '', '...', 40) AS snippet
+FROM winners w
+CROSS JOIN entries e ON e.id = w.id
+CROSS JOIN entries_fts ON entries_fts.rowid = w.id
+WHERE entries_fts MATCH ? ORDER BY w.score, w.id`
+	queryArgs = append(queryArgs, params.Limit, ftsQuery)
 
 	rows, err := p.db.Query(querySQL, queryArgs...)
 	if err != nil {
@@ -414,6 +422,9 @@ WHERE entries_fts MATCH ?`
 			entry["origin"] = origin.String
 		}
 		entries = append(entries, entry)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read search results: %w", err)
 	}
 	if entries == nil {
 		entries = []map[string]any{}

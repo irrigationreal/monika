@@ -116,6 +116,11 @@ both retain system context, and only user prompts trigger first-user memory
 enrichment. Pi treats asynchronous run setup as busy. Settlement still uses
 `agent_settled`, not the end of an individual low-level run.
 
+During message preflight, agentd relays the runtime's memory search signal as
+conversation SSE `memory_retrieval` with `{dispatch_id, active}`. This transient
+progress signal is not dispatch acceptance, a turn boundary, or a durable
+message. The listener is removed on either disposition or rejection.
+
 Tool arguments use Pi's JSON Schema validator. Extensions may retain their
 TypeBox imports through Pi's compatibility loader; native Node tests use plain
 JSON Schema rather than importing `Type` from pi-ai. SSH grep already overrides

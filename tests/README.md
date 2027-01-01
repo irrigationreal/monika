@@ -131,7 +131,7 @@ that defers extension notices until after tool results and compacts before its n
 provider request. Its provider and summary are synthetic; no live model calls or
 credentials are used. Upgrade coverage also exercises custom-message run-start
 context with busy setup, exactly-once canonical settlement, operator-only SDK
-diagnostics, and an explicit credentialless preflight rejection independent of
+diagnostics, retrieval progress distinct from acceptance, and an explicit credentialless preflight rejection independent of
 built-in model defaults. Memory tests cover user-only enrichment query selection
 and topic/persona boundaries for user and custom child runs. The agentd test command creates explicit temporary runtime, result/session, and
 runtime-instance roots; tests must never inherit the live `/data/pi-subagents`

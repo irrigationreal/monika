@@ -20,6 +20,7 @@ export interface TopicPostDispatchProjection {
     dispatchId: string;
     postId: string;
     status: PostDispatchVisibleStatus;
+    retrievingMemory?: boolean;
     attemptCount: number;
     nextAttemptAt: string | null;
     updatedAt: string;

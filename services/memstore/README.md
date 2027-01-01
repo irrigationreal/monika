@@ -19,6 +19,14 @@ Current observation search/list operations exclude observations with lifecycle e
 Pass `include_historical: true` to inspect superseded or retracted history, including a
 replacement ID or persisted retraction reason where applicable.
 
+### Session search cost
+
+`memstore_search` materializes the filtered BM25 winners before computing FTS5
+snippets. It uses the same full MATCH expression, including repeated terms, in
+both parts of one SQLite statement. The row-ID lookup in the second pass keeps
+provisional candidates out of the expensive snippet scorer without changing the
+matching window. Equal scores are ordered by entry ID. No reindex is needed.
+
 ## Relevant tools
 
 | Tool | Purpose |

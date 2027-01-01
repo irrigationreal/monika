@@ -548,16 +548,24 @@ export default function (pi) {
 
       let memstoreResult = { entries: [], observations: [] };
       if (doMemstoreSearch) {
+        // Both searches share a serial socket. Keep the complete query and give
+        // both RPCs the same longer window only for first-user enrichment.
+        const retrieval = { timeoutMs: 180_000 };
+        const started = Date.now();
+        const progress = () => pi.events?.emit("monika:memory-retrieval", true);
+        progress();
+        const heartbeat = setInterval(progress, 5_000);
+        heartbeat.unref();
         try {
           await ensureMemstore();
           const [sessionResults, observationResults] = await Promise.all([
-            memstoreClient.search(userPrompt, { limit: 12 }).catch((err) => {
+            memstoreClient.search(userPrompt, { limit: 12 }, retrieval).catch((err) => {
               console.error("[stateful-memory] session enrichment search failed:", err.message);
               return { entries: [] };
             }),
             memstoreClient.searchObservations(userPrompt, {
               limit: config.recallObservationResults ?? 3,
-            }).catch((err) => {
+            }, retrieval).catch((err) => {
               console.error("[stateful-memory] observation enrichment search failed:", err.message);
               return { observations: [] };
             }),
@@ -571,6 +579,12 @@ export default function (pi) {
           };
         } catch (err) {
           console.error("[stateful-memory] memstore enrichment failed:", err.message);
+        } finally {
+          clearInterval(heartbeat);
+          pi.events?.emit("monika:memory-retrieval", false);
+          if (!ctx.hasUI) {
+            console.error(`[stateful-memory] retrieval_ms=${Date.now() - started} sessions=${memstoreResult.entries.length} observations=${memstoreResult.observations.length}`);
+          }
         }
       }
 

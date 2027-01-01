@@ -2946,19 +2946,27 @@ const server = http.createServer(async (req, res) => {
             ...(attachmentPrompt.images.length > 0 ? { images: attachmentPrompt.images } : {}),
           };
           promptInvoked = true;
-          const promptPromise = conv.session.prompt(text, promptOptions);
+          // Observe only this serialized preflight, never a later turn. Progress
+          // is advisory: only Pi's disposition can commit the dispatch fence.
+          const offProgress = conv.subagentLifecycle.eventBus?.on('monika:memory-retrieval', (active) => {
+            emit(conv, 'memory_retrieval', { dispatch_id: dispatchId, active: active === true });
+          });
+          let promptPromise;
           let dispatchDisposition;
           try {
+            promptPromise = conv.session.prompt(text, promptOptions);
             // Pi 1.x does not call preflightResult when prompt setup rejects.
             // Observe that rejection immediately rather than waiting forever on
             // the durable acceptance gate. A successful disposition is still
             // committed before HTTP success, preserving at-most-once identity.
             dispatchDisposition = await awaitDispatchPreflight(preflight.accepted, promptPromise);
           } catch (error) {
-            await promptPromise.catch(() => {});
+            await promptPromise?.catch(() => {});
             dispatch.accepted = false;
             discardDispatch(conv, dispatch);
             throw new DispatchNotAcceptedError(error);
+          } finally {
+            offProgress?.();
           }
           if (!conv.sessionFileObserved && existsSync(conv.sessionPath)) conv.sessionFileObserved = true;
           mutationTransferredToPrompt = true;

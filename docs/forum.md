@@ -156,9 +156,15 @@ Implemented in `services/forum`:
   and network outcomes remain ambiguous: they retain the exact dispatch ID, generation, normalized origin, and ordered
   contributors indefinitely, with deterministic retries at about 30 seconds, 60 seconds, two minutes, then a five-minute
   cap. Status alone never proves non-acceptance. Claims and outcomes append immutable audit rows transactionally with
-  mutable dispatch state. An admin-only topic projection exposes current delayed/terminal state and bounded sanitized
-  attempt history; the topic UI anchors its warning beneath the source post and polls only while unsettled dispatch work
-  remains.
+  mutable dispatch state. An admin-only topic projection exposes in-flight claims (including the first), delayed or
+  terminal state and bounded sanitized attempt history beneath the source post. Polling continues only while unsettled.
+- Cold starts and reopens can perform full memory retrieval before Pi accepts a prompt. Only a matching live
+  `memory_retrieval` signal on the conversation stream renews the message request's 30-second silence timer;
+  renewals stop 200 seconds after request start. An active signal expires from the projection after 12 seconds
+  without a refresh, on explicit end or when the request settles. Without proof of retrieval, active claims and
+  ambiguous transport retries show a saved reply awaiting confirmation, not a diagnosis of runtime failure.
+  A slow dispatch occupies one concurrency slot and fences its own topic; other topics can use free slots.
+  Shutdown joins all outstanding batches. No progress event replaces the canonical preflight fence.
 - Background sync worker is enabled by default:
   - `MONIKA_PI_SYNC_ENABLED=1`
   - `MONIKA_PI_SYNC_INTERVAL_MS=5000`
