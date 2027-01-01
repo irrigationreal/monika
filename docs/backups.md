@@ -221,16 +221,15 @@ that as an integrity incident: preserve the immutable object, inspect the named
 source records, and repair or explicitly account for the source corruption rather
 than disabling validation.
 
-### Credential custody preview
+### Credential custody
 
-External `MONIKA_CREDENTIALD_HOME` paths are **not** backed up. The Stanza
-plan instead puts the sealed store and keys in `runtime/credentiald`, inside
-both the local capsule and the existing Btrfs selection. The Stanza overlay
+External `MONIKA_CREDENTIALD_HOME` paths are **not** backed up. Checkout-local custody puts the sealed store and keys in `runtime/credentiald`, inside
+both the local capsule and the existing Btrfs selection. The checkout overlay
 must hide `/workspace/monika/runtime` from both clients, including the local
 archives. A decrypted archive is equivalent to access to the keys. Keep a
 protected independent copy of the recovery root.
 
-Before enabling, install the companion [Shadowsea backup change](https://github.com/tymasconfederation/shadowsea/pull/60).
+Before enabling, verify that host backups capture the entire recovery unit.
 Restore all components to isolated scratch, never against live writers. Run
 `verify` with the recovered store and root, then `reconcile` with an offline
 copy of the matching Forum database and its WAL at `/legacy`. An integrity

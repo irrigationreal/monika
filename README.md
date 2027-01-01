@@ -130,7 +130,7 @@ Monika/
 
 ## Further reading
 
-- [Managed credential operations](services/credentiald/README.md) and [Stanza cutover](docs/credential-cutover.md)
+- [Managed credential operations](services/credentiald/README.md)
 
 - [Architecture](docs/architecture.md) — narrative continuity, components, state
   ownership, trust boundaries, and non-goals

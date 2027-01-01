@@ -3,7 +3,7 @@
 The standalone service implements the Forum secret management protocol. The
 Forum retains ownership and metadata in its own database. This is a custody
 backend, not an API for reading plaintext. Agent connections use a separate namespace and operations token. See the
-[Stanza cutover](../../docs/credential-cutover.md) before changing deployments.
+[checkout-local custody requirements](#checkout-local-custody) before changing deployments.
 
 ## Disposable tests
 
@@ -55,7 +55,7 @@ when `MONIKA_DEPLOY_CREDENTIALD=1`. **External data is not covered by the
 existing checkout-only backup.** Do not use this layout for production until
 capture, coordinated restore and host-side recovery have been rehearsed.
 
-### Stanza rehearsal
+### Checkout-local custody
 
 `scripts/prepare-credentiald SNAPSHOT NEW_DIRECTORY LOCAL_IMAGE` expects only
 an offline Forum `data.db` plus its matching WAL/SHM, and, if legacy records
@@ -65,20 +65,30 @@ owner references, names, tags, expiry and disabled state, and publishes only a
 new directory. It neither updates Compose nor starts a service. Preserve the
 original snapshot and remove transient copies from private staging after use.
 
-The Stanza layout is different from the external development path:
+The checkout-local layout is different from the external development path:
 `runtime/credentiald` travels with the checkout recovery unit. When its
-`enabled` marker exists, `deploy-if-safe` loads `compose.credentiald-stanza.yaml`
+`enabled` marker exists, `deploy-if-safe` loads `compose.credentiald-checkout.yaml`
 then `compose.credentiald.yaml`. Do not use plain Compose commands that omit
-these overlays after migration. The Stanza overlay assumes the only workspace
+these overlays after migration. The checkout overlay assumes the only workspace
 alias is `/workspace/monika/runtime`, masks it in both clients and disables
 legacy agentd custody. Check for other mounts, alternate paths and stale
 legacy key material before any production activation. The overlay is not a
 sandbox against a host administrator. Install the host backup integration and
 verify an isolated restore before rollout. Do not activate through the base Compose file alone.
 
+Migration is an offline operator task, not a scheduler action. Hold automated
+updates, stop ingress and writers, and verify a separate recovery copy before
+moving data. Start with the matching checkout and all three images. Remove
+legacy key and store access from the runtime, protect rollback material, and
+apply the overlays in the order above. Only create `runtime/credentiald/enabled`
+after checking service health, both clients, workspace masking and an isolated
+[restore](../../docs/backups.md#credential-custody). A directory without that
+marker blocks automatic deployment. After new writes, recover the matching
+Forum and credential store together; the legacy store is no longer current.
+
 ## Agent operations
 
-Stanza's overlay binds only `keys/operations` to the runtime, not the root or
+The checkout overlay binds only `keys/operations` to the runtime, not the root or
 management credential. Socket access is private to the Compose networks.
 The runtime has standing authority over all enrolled connections. No per-user
 or per-session isolation is implied; do not enable this for untrusted workloads.

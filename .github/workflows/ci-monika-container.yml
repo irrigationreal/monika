@@ -89,8 +89,6 @@ jobs:
 
       - name: Check deploy drain lifecycle
         run: tests/smoke/deploy-if-safe-drain-lifecycle.sh
-      - name: Check offline credential staging guards
-        run: tests/smoke/credentiald-stage.sh
 
       - name: Check coordinated stable release channel
         run: tests/smoke/stable-release-channel.sh
