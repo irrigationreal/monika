@@ -480,7 +480,13 @@ test.describe('Auth registration and profile flows', () => {
       'Message Templates',
     ]);
     await expect(page.locator('.vb-welcome-links')).toContainText('Log Out');
-    await expect(page.locator('.vb-nav-items a')).toHaveText(['Forum Home', 'Chat', 'Developers', 'API Docs']);
+    await expect(page.locator('.vb-nav-items a')).toHaveText([
+      'Forum Home',
+      'Monika Chat',
+      'Chat',
+      'Developers',
+      'API Docs',
+    ]);
 
     await page.reload();
     await expect(page.locator('.vb-welcome')).toContainText('Riley Walker');
@@ -811,4 +817,47 @@ test.describe('Auth registration and profile flows', () => {
     await contextA.close();
     await contextB.close();
   });
+});
+
+test('member starts a temporary chat on home and reviews the proposed promotion', async ({ page }) => {
+  const api = new MockAuthApi(test.info().project.use.baseURL ?? 'http://localhost:5173');
+  api.createVerifiedIdentity('Chat User', 'chat-user', 'sharedpass');
+  await attachMockApi(page.context(), api);
+  await page.route('**/api/forums*', (route) =>
+    route.fulfill({
+      json: [{ id: 'general', name: 'General', status: 'active', visibility: 'members', threadCount: 0, postCount: 0 }],
+    })
+  );
+  let chat: Record<string, unknown> | undefined;
+  await page.route('**/api/temporary-chat', (route) => {
+    const body = route.request().postDataJSON();
+    if (body.action === 'list') return route.fulfill({ json: { chats: chat ? [chat] : [] } });
+    if (body.action === 'title') return route.fulfill({ json: { title: 'A small question' } });
+    if (body.action === 'create')
+      chat = {
+        id: body.id,
+        forumId: body.forumId,
+        updated: Date.now(),
+        expires: Date.now() + 86400000,
+        active: false,
+        preview: body.text,
+      };
+    return route.fulfill({
+      json: {
+        chat,
+        messages: [{ id: 'm1', role: 'assistant', text: 'A small answer', timestamp: new Date().toISOString() }],
+      },
+    });
+  });
+  await page.goto('/');
+  await page.locator('.vb-link-btn', { hasText: 'Log In' }).click();
+  await page.locator('.vb-modal input[type="text"]').fill('chat-user');
+  await page.locator('.vb-modal input[type="password"]').fill('sharedpass');
+  await page.locator('.vb-modal .vb-btn', { hasText: 'Log In' }).click();
+  await page.getByLabel('Message Monika').fill('A small question');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByRole('log')).toContainText('A small answer');
+  await page.getByRole('button', { name: 'Turn into forum thread' }).click();
+  await expect(page.getByLabel('Thread title')).toHaveValue('A small question');
+  await expect(page.locator('.talk')).toContainText('General (members)');
 });

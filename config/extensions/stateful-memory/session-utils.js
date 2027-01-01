@@ -1,5 +1,11 @@
 import { promises as fs } from "node:fs";
 
+// Test the canonical path before reading the transcript or falling back to
+// in-memory entries. Closing, switching and manual saves share this guard.
+export function isTemporaryChat(file) {
+  return String(file).includes("/sessions/.temporary-chats/");
+}
+
 export function extractText(content) {
   if (!content) {
     return "";

@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 
 import { useForumState } from '../composables/useForumState';
+import TemporaryChat from './TemporaryChat.vue';
 
 import type { ForumDto } from '../lib/apiClient';
 
@@ -136,6 +137,7 @@ onMounted(async () => {
 
 <template>
   <section class="vb-section vb-fade-in">
+    <TemporaryChat v-if="state.currentUser.value" compact />
     <!-- Quick Links Bar -->
     <div class="vb-tools">
       <div class="vb-menu">Quick Links</div>

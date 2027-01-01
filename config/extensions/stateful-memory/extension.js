@@ -5,7 +5,7 @@ import { StringEnum } from "@earendil-works/pi-ai";
 
 import { loadConfig } from "./config.js";
 import { MemoryStore, slugifyKeywords, renderEntityContext, updateRecencyIndex } from "./memory-store.js";
-import { buildTranscriptFromEntries, extractText, readSessionJsonl, runContext } from "./session-utils.js";
+import { isTemporaryChat, buildTranscriptFromEntries, extractText, readSessionJsonl, runContext } from "./session-utils.js";
 import { runSleepCycle } from "./memory-sleep.js";
 // memory-summary.js removed — session transcripts written directly to memstore
 import { buildMemoryInstructions, buildMemorySection } from "./memory-prompt.js";
@@ -268,7 +268,7 @@ export default function (pi) {
       enrichedContext: cachedMemoryContext,
     });
 
-    const instructions = buildMemoryInstructions();
+    const instructions = buildMemoryInstructions({ temporary: isTemporaryChat(store.sessionPath) });
     return [instructions, memorySection].filter(Boolean).join("\n\n").trim();
   }
 
@@ -375,6 +375,8 @@ export default function (pi) {
 
     const sessionPath = ctx.sessionManager.getSessionFile() ?? store.sessionPath;
 
+    if (isTemporaryChat(sessionPath)) return false;
+
     // Read full normalized transcript (200KB budget covers any session)
     let transcript = "";
     if (sessionPath) {
@@ -389,7 +391,7 @@ export default function (pi) {
     // Interactive sessions skip trivial transcripts. Durable archival was
     // explicitly requested and must either persist every non-empty transcript
     // or fail rather than silently claiming success without an archive.
-    if (!transcript || (!durable && transcript.length < 200)) {
+    if (!transcript || (!durable && transcript.length < 200 && !String(sessionPath).includes("/sessions/adopted-chats/"))) {
       if (durable) throw new Error("durable session archive has no transcript content");
       if (ctx.hasUI) ctx.ui.notify("Session too short to save.", "info");
       return null;
@@ -754,7 +756,7 @@ export default function (pi) {
             entity_type: entityType,
             entity_name: entityName,
             body: item,
-            tags: params.tags || [],
+            tags: isTemporaryChat(store.sessionPath) ? [...(params.tags || []), "temporary-chat"] : params.tags || [],
           });
           results.push(result);
         }
@@ -800,7 +802,7 @@ export default function (pi) {
         await ensureMemstore();
         const result = await memstoreClient.addObservation({
           body: params.replacement,
-          tags: params.tags || [],
+          tags: isTemporaryChat(store.sessionPath) ? [...(params.tags || []), "temporary-chat"] : params.tags || [],
           supersedes_id: params.observation_id,
         });
         // The durable correction has committed at this point. Invalidate stale

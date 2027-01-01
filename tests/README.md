@@ -63,6 +63,12 @@ cover token auth, response DTO shape, idempotent ownership renewal/expiry, Pi-sy
 preparing revocation, acquired publication rollback, tracked in-flight agent/Director work, delayed handoff races,
 explicit-dispatch atomicity, pending/running forks, and global durable blockers.
 
+The temporary-chat contract runs with a local fake model endpoint, isolated agentd
+and in-memory forum database. After the same frozen installs as below, run
+`cd services/forum && pnpm exec tsx --test ../../tests/integration/temporary-chat.test.ts`.
+It checks owner isolation, discovery exclusion and retry-safe attributed projection.
+`services/agentd/test/temporary-chat.test.mjs` covers retention with a controlled clock.
+
 ## Agentd/forum integration tests
 
 The integration gate first checks that Monika and Forum retain identical explicitly

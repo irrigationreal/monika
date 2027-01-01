@@ -132,6 +132,10 @@ observation tools, saves normalized transcripts, and runs sleep. Transcript arch
 is policy-driven: interactive shutdown enqueues quickly, default no-session runners do
 not auto-archive, and save-session runners wait for the exact archive job to commit.
 
+[Temporary Chat](forum.md#temporary-monika-chat) separates intentional observation
+curation from whole-transcript archival. Its unprojected Pi sessions expire unless
+adopted by a forum topic. Durable topics retain their one-session invariant.
+
 Memstore is its container-owned SQLite FTS5 backend. It indexes normalized session
 transcripts and append-only entity observations. Memstore makes experience
 retrievable; it does not replace canonical Pi JSONL. See

@@ -56,6 +56,7 @@ const routes: RouteRecordRaw[] = [
     meta: { title: 'My Drafts', requiresAuth: true },
   },
   { path: '/notepad', name: 'user.notepad', component: NotepadView, meta: { title: 'My Notepad', requiresAuth: true } },
+  { path: '/talk/:chatId?', name: 'monika.chat', component: () => import('../views/TemporaryChat.vue'), meta: { title: 'Monika Chat', requiresAuth: true } },
   { path: '/chat', name: 'chat.home', component: ChatView, meta: { title: 'Chat Rooms', requiresAuth: true } },
   { path: '/chat/:roomId', name: 'chat.room', component: ChatView, meta: { title: 'Chat Room', requiresAuth: true } },
   { path: '/users/:identityId', name: 'user.view', component: UserProfileView, meta: { title: 'User Profile' } },

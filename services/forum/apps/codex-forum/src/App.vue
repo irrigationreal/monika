@@ -148,6 +148,7 @@ const forumLinks = computed<NavigationLink[]>(() => {
   }
   if (state.isLoggedIn.value) {
     links.push(
+      { label: 'Monika Chat', to: { name: 'monika.chat' } },
       { label: 'Chat', to: { name: 'chat.home' } },
       { label: 'Developers', to: { name: 'developer.portal' } },
       { label: 'API Docs', to: { name: 'api.docs' } }

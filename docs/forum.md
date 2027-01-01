@@ -122,6 +122,58 @@ contain no prompts, commands, paths, raw errors, session/tool/run IDs, or post
 text. Forum presentation behavior is documented beside the component in
 [`services/forum/README.md`](../services/forum/README.md).
 
+## Temporary Monika Chat
+
+Signed-in members can start an exchange from the home composer or `/talk`.
+This is distinct from the member chat rooms at `/chat`. Before first send,
+the browser scores the draft locally against accessible forum names and aliases
+and shows the proposed context. Ties fall back to General, then Chat, or
+require selection. A manual selection sticks. The context is fixed on send:
+it selects the forum's working directory (including applicable `AGENTS.md`),
+pre-prompt and eventual destination. Forums without a cwd use a neutral working
+directory. **The selected forum does not receive the exchange yet.**
+
+Open a recent chat to continue it, stop a response, steer, delete the history
+or choose **Turn into forum thread**. Check the audience and edit the suggested
+title before confirming: this publishes **the whole active exchange**, not just
+the last message. Promotion needs enabled Pi sync and an idle session. It does
+not send historical messages back to the model. Continue in the resulting topic.
+If a response is lost, check the destination and retry the same promotion rather
+than creating a second thread. Until adoption commits, a failed promotion leaves
+the chat temporary. Once committed, ordinary background sync can finish publication.
+
+**Temporary history is not private browsing.** Opening a chat requires its owner’s
+browser session and access to the context. Normal Monika identity, tools, recall
+and curated observations remain available; deliberate memories can outlive the
+transcript and contribute to other sessions. The UI reports memory-tool activity;
+recent tool names are admin-only. Tools, external work, delegated execution records,
+model providers and backups have independent retention. User uploads use private
+User Files with a separate one-week lifetime; promote before the upload expires to
+associate available files with posts. Deleting a chat doesn't undo work or delete
+User Files, observations or repository state. There is no workspace cleanup here.
+
+### Storage and recovery
+
+`POST /api/temporary-chat` validates browser identity, write scope, forum access
+and file ownership. The forum forwards a scoped request to agentd, never a
+browser-supplied path or owner. Agentd keeps Pi JSONL and lifecycle metadata
+in `sessions/.temporary-chats/<chat-id>/` under the Pi agent directory. These
+sessions are excluded from ordinary discovery and transcript ingestion. List and
+read do not refresh the deadline. A sweep runs every five minutes; active work
+and unresolved delegation can delay reclamation. Reads of expired, idle chats
+are denied even before the next sweep. Expiration is not secure disk erasure.
+
+Promotion closes the temporary runtime, binds the title, destination, author and
+historical message IDs to an adoption receipt, then atomically renames the directory
+into `sessions/adopted-chats/`. Keep both directories on the same filesystem and
+preserve the receipt with the session. Agentd reopens the **same Pi ID** at its new
+path for normal shutdown archival. The sync service uses the receipt to project
+historical messages with their original attribution; future CLI continuations are
+not attributed to the chat owner. The separate bulk CLI importer skips these
+sessions. A retry uses the existing adoption and Pi links. Forum SQLite stores no
+parallel temporary transcript. An adoption with a missing receipt is not eligible
+for generic CLI import.
+
 ## Forum integration state
 
 The live standalone forum DB is `runtime/forum/data.db`; uploads are under
