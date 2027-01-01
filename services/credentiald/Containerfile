@@ -1,5 +1,6 @@
 FROM node:26.13.0-trixie-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates gnupg openssh-client && rm -rf /var/lib/apt/lists/*
 WORKDIR /opt/credentiald
-COPY migrate.mjs main.mjs store.mjs server.mjs ./
+COPY operations.mjs transport.mjs migrate.mjs main.mjs store.mjs server.mjs ./
 USER node
 ENTRYPOINT ["node", "main.mjs"]

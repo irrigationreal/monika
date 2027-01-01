@@ -1,6 +1,7 @@
 import { MemoryTokenStorage } from './storage';
 
 import type {
+  ConnectionListDto,
   AccessRuleDto,
   AdminAnalyticsDto,
   AdminCancelDeployOnFinishResponseDto,
@@ -344,6 +345,11 @@ function createApi({
     listModels: () => json<ModelCatalogDto>('/models'),
     listSecrets: () => json<SecretListResponseDto>('/secrets'),
     getSecret: (id: string) => json<{ secret: SecretMetadataDto }>(`/secrets/${encodeURIComponent(id)}`),
+    agentConnections: () => json<({ available: true } & ConnectionListDto) | { available: false }>('/admin/agent-connections'),
+    setAgentConnection: (kind: string, input: { identity: string; value: string }) =>
+      json<{ ok: boolean }>(`/admin/agent-connections/${encodeURIComponent(kind)}`, { method: 'PUT', body: JSON.stringify(input) }),
+    removeAgentConnection: (kind: string) =>
+      json<{ ok: boolean }>(`/admin/agent-connections/${encodeURIComponent(kind)}`, { method: 'DELETE' }),
     listAdminSecrets: () => json<SecretListResponseDto>('/admin/secrets'),
     createSecret: (input: { name: string; value: string; tags?: string[]; expiresAt?: string | null; enabled?: boolean }) =>
       json<{ secret: SecretMetadataDto }>('/secrets', { method: 'POST', body: JSON.stringify(input) }),

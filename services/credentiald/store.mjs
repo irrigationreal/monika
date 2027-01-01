@@ -1,3 +1,4 @@
+import { kinds, validateConnection } from './operations.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -51,7 +52,10 @@ export function openStore(file, key, { initialize = false } = {}) {
   }
   function verify() {
     if (db.prepare('PRAGMA quick_check').get().quick_check !== 'ok' || read(':check') !== 'credentiald-v1') throw Error('Invalid database');
-    const rows = db.prepare("SELECT id FROM secrets WHERE id <> ':check'").all();
+    for (const { id } of db.prepare("SELECT id FROM secrets WHERE id LIKE 'connection:%'").all()) {
+      validateConnection(id.slice('connection:'.length), read(id));
+    }
+    const rows = db.prepare("SELECT id FROM secrets WHERE id <> ':check' AND id NOT LIKE 'connection:%'").all();
     for (const { id } of rows) validate(id, read(id));
     return rows.length;
   }
@@ -76,6 +80,37 @@ export function openStore(file, key, { initialize = false } = {}) {
   }
   return {
     close: () => db.close(), verify,
+    connections() {
+      return kinds.flatMap(kind => {
+        const entry = read(`connection:${kind}`);
+        return entry ? [{ kind, identity: entry.identity, updatedAt: entry.updatedAt }] : [];
+      });
+    },
+    history() {
+      return db.prepare("SELECT at,operation,id FROM activity WHERE id LIKE 'connection:%' ORDER BY sequence DESC LIMIT 50").all();
+    },
+    configure(kind, entry) {
+      if (!kinds.includes(kind)) throw Error('Unknown connection');
+      const id = `connection:${kind}`;
+      transaction(() => {
+        if (entry === null) {
+          db.prepare('DELETE FROM secrets WHERE id=?').run(id);
+        } else {
+          validateConnection(kind, entry);
+          const payload = seal(id, { identity: entry.identity, value: entry.value, updatedAt: new Date().toISOString() });
+          db.prepare('INSERT OR REPLACE INTO secrets VALUES (?,?)').run(id, payload);
+        }
+        audit(entry === null ? 'revoke' : 'enroll', id);
+      });
+    },
+    use(kind, operation) {
+      if (!kinds.includes(kind)) throw Error('Invalid kind');
+      const id = `connection:${kind}`;
+      const entry = read(id);
+      if (!entry) throw Error('Not enrolled');
+      audit(operation, id);
+      return entry;
+    },
     importLegacy(source, oldKey) {
       const data = JSON.parse(readFileSync(source, 'utf8'));
       if (data.version !== 1 || !data.records || typeof data.records !== 'object' || Array.isArray(data.records)) throw Error('Unknown legacy format');

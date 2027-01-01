@@ -2026,3 +2026,14 @@ export const PageResponseTopicDtoSchema: z.ZodType<PageResponse<TopicDto>> = Pag
 export const PageResponsePostDtoSchema: z.ZodType<PageResponse<PostDto>> = PageResponseSchema(PostDtoSchema);
 export const PageResponseIdentityDtoSchema: z.ZodType<PageResponse<IdentityDto>> =
   PageResponseSchema(IdentityDtoSchema);
+
+export const ConnectionKindSchema = z.enum(['github', 'forgejo', 'openpgp', 'ssh-ca']);
+export const ConnectionWriteSchema = z.object({
+  identity: z.string().trim().min(1).max(64),
+  value: z.string().min(1).max(131072),
+}).strict();
+export const ConnectionListSchema = z.object({
+  items: z.array(z.object({ kind: ConnectionKindSchema, identity: z.string(), updatedAt: z.string() })),
+  history: z.array(z.object({ at: z.string(), operation: z.string(), id: z.string() })),
+});
+export type ConnectionListDto = z.infer<typeof ConnectionListSchema>;

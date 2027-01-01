@@ -12,6 +12,8 @@ cat >"$root/base.yaml" <<'YAML'
 services:
   monika:
     image: ${TEST_RUNTIME}
+    networks: [default]
+    init: true
     volumes: ["${TEST_WORKSPACE}:/workspace:ro", "data:/data"]
     environment:
       MONIKA_AGENTD_HOST: 0.0.0.0
@@ -25,6 +27,7 @@ services:
   forum:
     image: ${TEST_FORUM}
     networks: [default]
+    init: true
     volumes: ["${TEST_WORKSPACE}:/workspace:ro", "forum:/forum"]
     user: '0:0'
     environment:
@@ -39,6 +42,8 @@ services:
       interval: 2s
       retries: 25
 networks:
+  backend:
+    internal: true
   default:
     internal: true
 volumes:
@@ -46,7 +51,7 @@ volumes:
   forum:
 YAML
 # Never reuse the production container name, even with a different project ID.
-sed '/container_name:/d; /^  credentiald:/d' compose.credentiald-stanza.yaml >"$root/mask.yaml"
+sed '/container_name:/d; /^  credentiald:/d; /networks: \[credential-egress\]/d' compose.credentiald-stanza.yaml >"$root/mask.yaml"
 base() { docker compose --project-directory "$PWD" -p "upgrade-$$" -f "$root/base.yaml" "$@"; }
 stack() { base -f "$root/mask.yaml" -f compose.credentiald.yaml "$@"; }
 cleanup() {
@@ -91,6 +96,32 @@ stack exec -T credentiald node --input-type=module -e '
   const headers={authorization:`Bearer ${readFileSync("/keys/management","utf8").trim()}`};
   const r=await fetch("http://127.0.0.1:7730/v1/internal/secrets/smoke",{headers});
   if((await r.json()).enabled!==false)process.exit(1);'
+stack exec -T credentiald sh -eu <<'SH'
+export GNUPGHOME=$(mktemp -d)
+gpg --batch --pinentry-mode loopback --passphrase '' --quick-generate-key 'Monika <monika@neosynth.net>' ed25519 cert 1d
+primary=$(gpg --with-colons -K | awk -F: '$1=="fpr" {print $10;exit}')
+gpg --batch --pinentry-mode loopback --passphrase '' --quick-add-key "$primary" ed25519 sign 1d
+export SIGNER=$(gpg --with-colons -K | awk -F: '$1=="fpr" {f=$10} END{print f}')
+gpg --batch --armor --export-secret-subkeys "$SIGNER!" > /tmp/sign.key
+node --input-type=module <<'JS'
+import { readFileSync } from 'node:fs';
+const headers={authorization:`Bearer ${readFileSync('/keys/management','utf8').trim()}`};
+const body=JSON.stringify({identity:process.env.SIGNER,value:readFileSync('/tmp/sign.key','utf8')});
+const response=await fetch('http://127.0.0.1:7730/v1/connections/openpgp',{method:'PUT',headers,body});
+if (!response.ok) process.exit(1);
+JS
+SH
+stack exec -T monika sh -eu <<'SH'
+monika-access list | grep -q openpgp
+cd "$(mktemp -d)"
+git init -q
+git config user.name Monika
+git config user.email monika@neosynth.net
+echo example >example
+git add example
+printf 'managed signing test\n' | monika-access commit
+git cat-file commit HEAD | grep -q 'gpgsig -----BEGIN PGP SIGNATURE'
+SH
 stack down
 base up -d --no-build --pull never --wait --wait-timeout 90
 base exec -T monika node --input-type=module -e '

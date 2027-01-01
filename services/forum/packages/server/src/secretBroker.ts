@@ -13,3 +13,16 @@ export function createSecretBroker(legacy: SecretBroker, env: NodeJS.ProcessEnv)
   }
   return new EchsClient({ baseUrl, apiToken });
 }
+
+export async function manageConnection(method: string, kind?: string, input?: unknown): Promise<unknown> {
+  const url = process.env['MONIKA_CREDENTIALD_BASE_URL'];
+  const token = process.env['MONIKA_CREDENTIALD_MANAGEMENT_TOKEN'];
+  if (!url || !token) throw new Error('Credential service unavailable');
+  const response = await fetch(`${new URL(url).origin}/v1/connections${kind ? `/${kind}` : ''}`, {
+    method, redirect: 'error', signal: AbortSignal.timeout(10000),
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    ...(input ? { body: JSON.stringify(input) } : {}),
+  });
+  if (!response.ok) throw new Error('Credential operation rejected');
+  return response.json();
+}

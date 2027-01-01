@@ -15,7 +15,8 @@ try {
     case 'migrate': console.log('Matched records:', reconcile(store, '/legacy', { importRecords: true })); break;
     case 'import': console.log('Imported records:', store.importLegacy('/legacy/secrets.json', decodeKey(readFileSync('/legacy/key', 'utf8')))); break;
     case 'serve': {
-      const server = managementServer(store, readFileSync('/keys/management', 'utf8').trim());
+      const server = managementServer(store, readFileSync('/keys/management', 'utf8').trim(),
+        existsSync('/keys/operations') ? readFileSync('/keys/operations', 'utf8').trim() : undefined);
       server.listen(7730, '0.0.0.0');
       process.once('SIGTERM', () => server.close(() => store.close()));
       break;

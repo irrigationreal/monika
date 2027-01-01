@@ -67,3 +67,45 @@ test('forum management protocol, no plaintext readback, disable and delete', asy
   await call('DELETE');
   assert.equal((await (await call('GET')).json()).found, false);
 });
+
+test('separate management, operational discovery, revoked access and ordinary secrets', async t => {
+  const { store } = setup(t);
+  const admin = randomBytes(32).toString('hex');
+  const runtime = randomBytes(32).toString('hex');
+  const server = managementServer(store, admin, runtime);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.close(); store.close(); });
+  const call = (token, path, method = 'GET', input) => fetch(`http://127.0.0.1:${server.address().port}/v1/${path}`, {
+    headers: { authorization: `Bearer ${token}` }, method, body: input && JSON.stringify(input),
+  });
+  store.put('personal', { ...metadata, value: 'private' });
+  const entry = { identity: 'demo', value: 'synthetic-token' };
+  assert.equal((await call(runtime,'connections/github','PUT',entry)).status,401);
+  assert.equal((await call(admin,'ops/list')).status,401);
+  assert.equal((await call(admin,'connections/github','PUT',entry)).status,200);
+  const list = await (await call(runtime,'ops/list')).json();
+  assert.equal(list.items.length,1);
+  assert.equal(list.items[0].identity,'demo');
+  assert.equal('value' in list.items[0],false);
+  assert.equal(store.verify(),1);
+  assert.equal((await call(admin,'connections/github','DELETE')).status,200);
+  assert.throws(() => store.use('github','forge'));
+  assert.equal(JSON.stringify(await (await call(admin,'connections')).json()).includes(entry.value),false);
+});
+
+test('forge request destinations and payload are fixed by provider and action', async () => {
+  const { forge } = await import('./operations.mjs');
+  const entry = { identity: 'demo', value: 'synthetic-token' };
+  for (const kind of ['github', 'forgejo']) {
+    const input = { repo: 'sample/work', action: 'create', title: 'Demo', head: 'topic', base: 'main' };
+    const result = await forge(kind, entry, input, async (url, options) => {
+      assert.equal(url, (kind === 'github' ? 'https://api.github.com' : 'https://git.irrigate.cc/api/v1') + '/repos/sample/work/pulls');
+      assert.equal(options.method,'POST');
+      assert.equal(options.redirect,'error');
+      assert.equal(JSON.parse(options.body).head,'topic');
+      return Response.json({ number: 12 });
+    });
+    assert.equal(result.result.number,12);
+    await assert.rejects(forge(kind,entry,{ ...input, repo: 'other/../work' }));
+  }
+});

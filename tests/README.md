@@ -510,3 +510,8 @@ ports. It seeds the legacy client and synthetic Forum metadata, rejects an
 inconsistent copy, migrates offline, checks workspace masks, exercises the new
 Forum client, then reopens the untouched legacy store. It does not exercise
 browser login, merge concurrent writes, or test external provider access.
+
+The upgrade rehearsal also signs an actual disposable commit through the
+runtime CLI. `tests/smoke/credentiald-signing.sh <credentiald-image>` separately
+verifies the detached signature and inspects an ephemeral SSH certificate.
+Neither test needs an external account or production key.
