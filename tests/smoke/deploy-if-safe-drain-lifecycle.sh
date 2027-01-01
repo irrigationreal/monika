@@ -65,6 +65,10 @@ if [ "${1:-}" = "compose" ]; then
       fi
       exit 0
       ;;
+    exec)
+      test "$3" = credentiald
+      echo "credential-${@: -2:1}" >> "$CALL_LOG"
+      exit 0 ;;
     up)
       echo up >> "$CALL_LOG"
       if [[ "$*" == *credentiald ]]; then
@@ -233,6 +237,8 @@ SH
 
   if [ "$name" = credentiald-only ]; then
     test "$status" = 0
+    test "$(grep -c '^credential-drain$' "$log")" = 2
+    test "$(grep -c '^credential-resume$' "$log")" = 1
     test "$(grep -c '^up$' "$log")" = 1
     grep -q 'up -d --no-deps --wait --wait-timeout 90 credentiald$' "$log"
     grep -q '^cancel$' "$log"

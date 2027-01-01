@@ -125,6 +125,7 @@ if [ "${1:-}" = compose ]; then
       fi
       exit 0
       ;;
+    exec) [[ $3 == credentiald ]] || exit 1; exit 0 ;;
     up) exit 0 ;;
   esac
 fi

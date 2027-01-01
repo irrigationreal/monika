@@ -109,3 +109,26 @@ test('forge request destinations and payload are fixed by provider and action', 
     await assert.rejects(forge(kind,entry,{ ...input, repo: 'other/../work' }));
   }
 });
+
+test('only management can fence operations and only the lease holder can resume', async t => {
+  const { store } = setup(t);
+  const admin = randomBytes(32).toString('hex');
+  const runtime = randomBytes(32).toString('hex');
+  const server = managementServer(store, admin, runtime);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.close(); store.close(); });
+  async function status(path, token, owner) {
+    const r = await fetch(`http://127.0.0.1:${server.address().port}/v1/${path}`, {
+      method: owner ? 'POST' : 'GET', headers: { authorization: `Bearer ${token}`, 'x-deploy-operation': owner ?? '' },
+    });
+    await r.text();
+    return r.status;
+  }
+  assert.equal(await status('drain', runtime, 'a'),401);
+  assert.equal(await status('drain', admin, 'a'),200);
+  assert.equal(await status('ops/list', runtime),503);
+  assert.equal(await status('drain', admin, 'b'),409);
+  assert.equal(await status('resume', admin, 'b'),409);
+  assert.equal(await status('resume', admin, 'a'),200);
+  assert.equal(await status('ops/list', runtime),200);
+});

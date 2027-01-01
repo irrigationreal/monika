@@ -191,6 +191,7 @@ runner at the live memstore database or `/data/pi-subagents` lifecycle root.
 Pull requests and merge-queue candidates use stable subsystem gate jobs:
 
 - `monika-container-checks` — runtime image and smoke validation;
+- `credentiald-container-checks` — custody tests, isolated signing and broker image smoke;
 - `forum-container-checks` — forum tests and image build;
 - `integration-checks` — agentd/forum compatibility coverage, currently enforcing
   the canonical fork-boundary snapshot and durable materialization contract.
@@ -202,7 +203,7 @@ do not copy workflow trigger matrices into the root README.
 ## Image publishing and releases
 
 Development image workflows publish path-filtered `main` and commit-addressed
-images. Nightly builds Monika and Forum from one commit into a coordinated immutable
+images. Nightly builds Monika, Forum and credentiald from one commit into a coordinated immutable
 candidate. Stable promotion reuses those exact manifests after the soak period
 rather than rebuilding.
 

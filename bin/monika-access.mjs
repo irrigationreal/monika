@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { remoteGit } from './monika-remote.mjs';
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer, request } from 'node:http';
@@ -64,6 +65,10 @@ async function transfer() {
 }
 async function main() {
   check(endpoint === 'http://credentiald:7730');
+  if (action === 'remote') {
+    const message = args[2] === 'commit' ? readFileSync(0, 'utf8') : '';
+    return remoteGit(args, message, commit => invoke('sign', { commit }), self);
+  }
   if (action === '--status-fd=2' || action === '-bsau') {
     const commit = readFileSync(0).toString('base64');
     const { signature, created } = await invoke('sign', { commit });

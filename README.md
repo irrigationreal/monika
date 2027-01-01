@@ -116,6 +116,7 @@ Monika/
 │
 ├── services/
 │   ├── agentd/               Pi-backed HTTP/SSE runtime daemon
+│   ├── credentiald/          Optional encrypted custody and agent connections
 │   ├── memstore/             SQLite FTS5 transcript and observation service
 │   └── forum/                Forum UI and Pi-session projection service
 │
@@ -128,6 +129,8 @@ Monika/
 ```
 
 ## Further reading
+
+- [Managed credential operations](services/credentiald/README.md) and [Stanza cutover](docs/credential-cutover.md)
 
 - [Architecture](docs/architecture.md) — narrative continuity, components, state
   ownership, trust boundaries, and non-goals

@@ -121,6 +121,25 @@ echo example >example
 git add example
 printf 'managed signing test\n' | monika-access commit
 git cat-file commit HEAD | grep -q 'gpgsig -----BEGIN PGP SIGNATURE'
+# Exercise the SSH command boundary with a local stand-in. Never use host SSH.
+mkdir bin
+cat >bin/ssh <<'FAKE'
+#!/bin/bash
+set -eu
+[[ ${*: -2:1} == fixture ]]
+exec bash -c "${!#}"
+FAKE
+chmod +x bin/ssh
+export PATH="$PWD/bin:$PATH"
+old=$(git rev-parse HEAD)
+echo next >>example
+git add example
+tree=$(git write-tree)
+printf 'remote commit\n' | monika-access remote fixture "$PWD" commit "$old" "$tree"
+test "$(git rev-parse HEAD^)" = "$old"
+test "$(git rev-parse 'HEAD^{tree}')" = "$tree"
+git cat-file commit HEAD | grep -q 'gpgsig -----BEGIN PGP SIGNATURE'
+if printf stale | monika-access remote fixture "$PWD" commit "$old" "$tree" 2>/dev/null; then exit 1; fi
 SH
 stack down
 base up -d --no-build --pull never --wait --wait-timeout 90

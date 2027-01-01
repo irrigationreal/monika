@@ -362,6 +362,11 @@ for secrets_file in "/app/.config/secrets.env" "/runtime/secrets/secrets.env"; d
   fi
 done
 
+# A legacy dotenv file can otherwise silently re-enable a second secret writer.
+if [ -n "${MONIKA_CREDENTIALD_URL:-}" ]; then
+  unset MONIKA_AGENTD_SECRET_KEY
+fi
+
 # ── Pool models config ───────────────────────────────────
 # The pool provides a models.json with provider endpoints and auth.
 # Download model config if it is not provided by runtime secrets and POOL_CONFIG_URL is set.

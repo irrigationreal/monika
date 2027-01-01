@@ -118,3 +118,15 @@ nix-shell -p nodejs_26 pnpm --run 'cd services/forum && pnpm test'
 ```
 
 When forum tests need writable upload storage, set `CODEX_FORUM_UPLOADS_DIR` to a temp path.
+
+## Managed Git and forge access
+
+When `MONIKA_CREDENTIALD_URL` is configured, run `monika-access list` in the
+runtime before assuming a host CLI is needed. Use `monika-access commit` with
+a message on stdin, `monika-access push BRANCH` and `monika-access forge`
+with JSON on stdin. For a remote checkout use the explicit trusted-target
+`monika-access remote` workflow from the runtime, never copy tokens or keys.
+See `services/credentiald/README.md` for supported actions and exclusions.
+Do not broaden a locked worker's target. Do not retry uncertain mutations
+without inspecting their effects. Only an operator outside the active runtime
+may perform `docs/credential-cutover.md`.

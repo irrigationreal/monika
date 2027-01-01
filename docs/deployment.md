@@ -608,7 +608,7 @@ credential custody, redirects, and verification.
 
 ## Forum-managed secrets
 
-The default deployment still uses agentd. An opt-in, test-only [credentiald backend](../services/credentiald/README.md) is under development. Do not switch live stores yet.
+The default deployment uses agentd. For managed agent connections use the [credentiald backend](../services/credentiald/README.md) and [Stanza activation runbook](credential-cutover.md). The settings below describe the legacy backend and migration source.
 
 
 Forum user secrets are metadata-owned by the forum and encrypted at rest by agentd. Configure the shared internal ECHS token plus a dedicated 32-byte base64 key and persistent path:

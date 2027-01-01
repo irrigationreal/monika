@@ -1,9 +1,9 @@
-# credentiald (development preview)
+# credentiald
 
 The standalone service implements the Forum secret management protocol. The
 Forum retains ownership and metadata in its own database. This is a custody
-backend, not an API for reading plaintext. No Pi operational access yet.
-Do not migrate production or enable automatic deployment of this preview.
+backend, not an API for reading plaintext. Agent connections use a separate namespace and operations token. See the
+[Stanza cutover](../../docs/credential-cutover.md) before changing deployments.
 
 ## Disposable tests
 
@@ -65,7 +65,7 @@ owner references, names, tags, expiry and disabled state, and publishes only a
 new directory. It neither updates Compose nor starts a service. Preserve the
 original snapshot and remove transient copies from private staging after use.
 
-The proposed Stanza layout is different from the external development path:
+The Stanza layout is different from the external development path:
 `runtime/credentiald` travels with the checkout recovery unit. When its
 `enabled` marker exists, `deploy-if-safe` loads `compose.credentiald-stanza.yaml`
 then `compose.credentiald.yaml`. Do not use plain Compose commands that omit
@@ -74,4 +74,62 @@ alias is `/workspace/monika/runtime`, masks it in both clients and disables
 legacy agentd custody. Check for other mounts, alternate paths and stale
 legacy key material before any production activation. The overlay is not a
 sandbox against a host administrator. Install the host backup integration and
-verify an isolated restore before rollout. **No production activation yet.**
+verify an isolated restore before rollout. Do not activate through the base Compose file alone.
+
+## Agent operations
+
+Stanza's overlay binds only `keys/operations` to the runtime, not the root or
+management credential. Socket access is private to the Compose networks.
+The runtime has standing authority over all enrolled connections. No per-user
+or per-session isolation is implied; do not enable this for untrusted workloads.
+Ordinary Forum secrets are not readable by these tools. Agent connection
+history records requests, not proof of provider success. Revoke at the provider
+as well; in-flight requests and issued certificates may outlive local removal.
+
+The browser-admin panel supports one account per provider, one signing key and
+one SSH CA. Use a minimally scoped token and actual account login. GitHub uses
+`github.com`; Forgejo defaults to `git.irrigate.cc` (set `CREDENTIALD_FORGEJO_HOST`
+on both clients and broker for another deployment). Import only an armored,
+unattended signing **subkey** export with its full fingerprint, never a primary
+secret key. SSH accepts a dedicated OpenSSH user CA, not a login key. Only hosts
+already configured to trust that CA and principal can use these certificates.
+
+Use `monika-access` from the trusted runtime shell, not the relocated host:
+
+```sh
+monika-access list
+printf '%s\n' 'Commit message' | monika-access commit
+monika-access push topic
+monika-access fetch main
+printf '%s\n' '{"action":"prs"}' | monika-access forge
+printf '%s\n' '{"kind":"github","repo":"owner/project","action":"pr","number":42}' | monika-access forge
+monika-access ssh user@trusted-host
+```
+
+`commit` signs a staged SHA-1 commit with the configured Monika identity.
+`push` publishes HEAD without force and `fetch` updates an origin tracking ref;
+these commands use an ephemeral loopback Git smart HTTP bridge, never an
+upstream token in the checkout. No LFS or submodule credential support. Forge
+actions are `repo`, `prs`, `issues`, `pr`, `create` (title/head/base/body),
+`edit`, `comment`, `checks` (full SHA in `sha`) and `merge` (number and expected
+`sha`, squash). Check provider results and repository rules. Do not retry an
+ambiguous mutation without reconciling it. `ssh` uses strict known hosts and a
+five-minute certificate, not agent forwarding. The existing Pi relocation
+transport does not automatically adopt this CA.
+
+For a trusted remote working tree use explicit SSH target and absolute path
+with an independently reviewed parent and staged tree (`git rev-parse HEAD`,
+`git write-tree`). No permanent credential or helper is copied to that host:
+
+```sh
+printf '%s\n' 'Commit message' | monika-access remote host /repo commit "$parent" "$tree"
+monika-access remote host /repo push "$new_head" git@github.com:owner/project.git
+monika-access remote host /repo fetch "$new_head" git@github.com:owner/project.git
+```
+
+Remote commit uses Git plumbing with a compare-and-swap branch update. Use only
+for an ordinary single-parent commit, not merges, rebases or projects requiring
+local commit hooks. Remote transfer uses a temporary bare repository in the
+runtime and the checked-out branch. It needs disk space for history and existing
+SSH access with verified host keys. These are CLI operations, not Pi SDK tools;
+locked workers must not change execution targets.
