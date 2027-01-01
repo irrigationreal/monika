@@ -491,3 +491,11 @@ This uses a local strict synthetic provider, disposable runtime data and an
 isolated Docker network. It must never mount live memstore or runtime state.
 It verifies real Pi/agentd workflow execution, exact awaited claims, canonical
 origin registration, durable cancellation, passive restart, and quiescence.
+
+### Credential custody preview
+
+`node --test services/credentiald/*.test.mjs` exercises import from the real
+legacy format with disposable records and the management API. Run
+`tests/smoke/credentiald.sh <image>` to check initialization, HTTP writes and
+reopening a disposable volume without a network or host data mounts. See
+[`services/credentiald/README.md`](../services/credentiald/README.md).

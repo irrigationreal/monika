@@ -1,0 +1,15 @@
+import type { SecretBroker } from '@irrigationreal/codex-forum-core';
+import { EchsClient } from './echsClient';
+
+// Select once at boot. A transport failure must never split writes across stores.
+export function createSecretBroker(legacy: SecretBroker, env: NodeJS.ProcessEnv): SecretBroker {
+  const baseUrl = env.MONIKA_CREDENTIALD_BASE_URL;
+  const apiToken = env.MONIKA_CREDENTIALD_MANAGEMENT_TOKEN;
+  if (baseUrl === undefined && apiToken === undefined) return legacy;
+  if (!baseUrl || !apiToken || apiToken.length < 32) throw new Error('Incomplete credentiald configuration');
+  const url = new URL(baseUrl);
+  if (!['http:', 'https:'].includes(url.protocol) || url.origin !== baseUrl.replace(/\/$/, '')) {
+    throw new Error('Expected credentiald origin');
+  }
+  return new EchsClient({ baseUrl, apiToken });
+}

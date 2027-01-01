@@ -1,0 +1,5 @@
+FROM node:26.13.0-bookworm-slim
+WORKDIR /opt/credentiald
+COPY main.mjs store.mjs server.mjs ./
+USER node
+ENTRYPOINT ["node", "main.mjs"]
