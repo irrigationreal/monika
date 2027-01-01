@@ -44,3 +44,13 @@ and `MONIKA_CREDENTIALD_MANAGEMENT_TOKEN` in **Forum only**. Configure neither
 for the existing agentd backend. A partial configuration stops startup and
 transport errors never trigger a second write to agentd. Never roll back by
 simply unsetting both options after new writes: the old database is stale.
+
+`compose.credentiald.yaml` is a second Compose file for a disposable stack.
+Set `MONIKA_CREDENTIALD_HOME` to an absolute isolated directory containing
+`data/` (writable by container UID 1000 by default; override MONIKA_CREDENTIALD_UID and MONIKA_CREDENTIALD_GID for private host storage), `keys/` as above, and a `forum.env`
+containing only `MONIKA_CREDENTIALD_MANAGEMENT_TOKEN` matching `keys/management`.
+The overlay adds an internal custody network shared with Forum only; the
+base deployment does not opt in. The deployment script includes the overlay
+when `MONIKA_DEPLOY_CREDENTIALD=1`. **External data is not covered by the
+existing checkout-only backup.** Do not use this layout for production until
+capture, coordinated restore and host-side recovery have been rehearsed.

@@ -73,11 +73,13 @@ jobs:
           ASSET_TAG=$(jq -er .candidateTag candidate-manifests.json)
           MONIKA_DIGEST=$(jq -er .monikaDigest candidate-manifests.json)
           FORUM_DIGEST=$(jq -er .forumDigest candidate-manifests.json)
+          CREDENTIALD_DIGEST=$(jq -er .credentialdDigest candidate-manifests.json)
           if [ "$ASSET_SHA" != "$FULL_SHA" ] || [ "$ASSET_TAG" != "candidate-${FULL_SHA}" ]; then
             echo "Nightly candidate metadata does not match its Git tag." >&2
             exit 1
           fi
           if ! [[ "$MONIKA_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || \
+             ! [[ "$CREDENTIALD_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || \
              ! [[ "$FORUM_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
             echo "Nightly candidate metadata contains an invalid manifest digest." >&2
             exit 1
@@ -158,6 +160,7 @@ jobs:
             echo "candidate_tag=candidate-${FULL_SHA}"
             echo "monika_digest=${MONIKA_DIGEST}"
             echo "forum_digest=${FORUM_DIGEST}"
+            echo "credentiald_digest=${CREDENTIALD_DIGEST}"
             echo "previous_tag=${PREVIOUS_TAG}"
             echo "published_at=${PUBLISHED_AT}"
             echo "existing_draft=${EXISTING_DRAFT}"
@@ -184,11 +187,13 @@ jobs:
         env:
           MONIKA_IMAGE: ghcr.io/${{ github.repository }}
           FORUM_IMAGE: ghcr.io/${{ github.repository }}-forum
+          CREDENTIALD_IMAGE: ghcr.io/${{ github.repository }}-credentiald
           CANDIDATE_TAG: ${{ steps.candidate.outputs.candidate_tag }}
         run: |
           set -euo pipefail
           docker buildx imagetools inspect "${MONIKA_IMAGE}:${CANDIDATE_TAG}" >/dev/null
           docker buildx imagetools inspect "${FORUM_IMAGE}:${CANDIDATE_TAG}" >/dev/null
+          docker buildx imagetools inspect "${CREDENTIALD_IMAGE}:${CANDIDATE_TAG}" >/dev/null
 
       - name: Recheck candidate before promotion
         if: steps.candidate.outputs.eligible == 'true'
@@ -214,9 +219,11 @@ jobs:
         env:
           MONIKA_IMAGE: ghcr.io/${{ github.repository }}
           FORUM_IMAGE: ghcr.io/${{ github.repository }}-forum
+          CREDENTIALD_IMAGE: ghcr.io/${{ github.repository }}-credentiald
           CANDIDATE_TAG: ${{ steps.candidate.outputs.candidate_tag }}
           EXPECTED_MONIKA_DIGEST: ${{ steps.candidate.outputs.monika_digest }}
           EXPECTED_FORUM_DIGEST: ${{ steps.candidate.outputs.forum_digest }}
+          EXPECTED_CREDENTIALD_DIGEST: ${{ steps.candidate.outputs.credentiald_digest }}
           RELEASE_TAG: ${{ steps.candidate.outputs.tag }}
         run: |
           set -euo pipefail
@@ -232,18 +239,22 @@ jobs:
 
           MONIKA_DIGEST=$(manifest_digest "${MONIKA_IMAGE}:${CANDIDATE_TAG}")
           FORUM_DIGEST=$(manifest_digest "${FORUM_IMAGE}:${CANDIDATE_TAG}")
+          CREDENTIALD_DIGEST=$(manifest_digest "${CREDENTIALD_IMAGE}:${CANDIDATE_TAG}")
 
           if [ "$MONIKA_DIGEST" != "$EXPECTED_MONIKA_DIGEST" ] || \
+             [ "$CREDENTIALD_DIGEST" != "$EXPECTED_CREDENTIALD_DIGEST" ] || \
              [ "$FORUM_DIGEST" != "$EXPECTED_FORUM_DIGEST" ]; then
             echo "Candidate manifests changed after nightly publication; refusing promotion." >&2
             echo "Monika: expected=${EXPECTED_MONIKA_DIGEST} actual=${MONIKA_DIGEST}" >&2
             echo "Forum: expected=${EXPECTED_FORUM_DIGEST} actual=${FORUM_DIGEST}" >&2
+            echo "Credentiald: expected=${EXPECTED_CREDENTIALD_DIGEST} actual=${CREDENTIALD_DIGEST}" >&2
             exit 1
           fi
 
           # Validate the computed registry references before mutating release tags.
           docker buildx imagetools inspect "${MONIKA_IMAGE}@${MONIKA_DIGEST}" >/dev/null
           docker buildx imagetools inspect "${FORUM_IMAGE}@${FORUM_DIGEST}" >/dev/null
+          docker buildx imagetools inspect "${CREDENTIALD_IMAGE}@${CREDENTIALD_DIGEST}" >/dev/null
 
           # Publish and verify the versioned pair before moving either rolling
           # latest tag. Re-running after a partial registry failure is safe.
@@ -253,9 +264,13 @@ jobs:
           docker buildx imagetools create \
             -t "${FORUM_IMAGE}:${RELEASE_TAG}" \
             "${FORUM_IMAGE}@${FORUM_DIGEST}"
+          docker buildx imagetools create \
+            -t "${CREDENTIALD_IMAGE}:${RELEASE_TAG}" \
+            "${CREDENTIALD_IMAGE}@${CREDENTIALD_DIGEST}"
 
           [ "$(manifest_digest "${MONIKA_IMAGE}:${RELEASE_TAG}")" = "$MONIKA_DIGEST" ]
           [ "$(manifest_digest "${FORUM_IMAGE}:${RELEASE_TAG}")" = "$FORUM_DIGEST" ]
+          [ "$(manifest_digest "${CREDENTIALD_IMAGE}:${RELEASE_TAG}")" = "$CREDENTIALD_DIGEST" ]
 
           docker buildx imagetools create \
             -t "${MONIKA_IMAGE}:latest" \
@@ -263,13 +278,18 @@ jobs:
           docker buildx imagetools create \
             -t "${FORUM_IMAGE}:latest" \
             "${FORUM_IMAGE}@${FORUM_DIGEST}"
+          docker buildx imagetools create \
+            -t "${CREDENTIALD_IMAGE}:latest" \
+            "${CREDENTIALD_IMAGE}@${CREDENTIALD_DIGEST}"
 
           [ "$(manifest_digest "${MONIKA_IMAGE}:latest")" = "$MONIKA_DIGEST" ]
           [ "$(manifest_digest "${FORUM_IMAGE}:latest")" = "$FORUM_DIGEST" ]
+          [ "$(manifest_digest "${CREDENTIALD_IMAGE}:latest")" = "$CREDENTIALD_DIGEST" ]
 
           {
             echo "monika_digest=${MONIKA_DIGEST}"
             echo "forum_digest=${FORUM_DIGEST}"
+            echo "credentiald_digest=${CREDENTIALD_DIGEST}"
           } >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub release
@@ -284,6 +304,7 @@ jobs:
           CANDIDATE_TAG: ${{ steps.candidate.outputs.candidate_tag }}
           MONIKA_DIGEST: ${{ steps.images.outputs.monika_digest }}
           FORUM_DIGEST: ${{ steps.images.outputs.forum_digest }}
+          CREDENTIALD_DIGEST: ${{ steps.images.outputs.credentiald_digest }}
         run: |
           set -euo pipefail
 
@@ -309,12 +330,14 @@ jobs:
           \`\`\`bash
           docker pull ghcr.io/${{ github.repository }}:${RELEASE_TAG}
           docker pull ghcr.io/${{ github.repository }}-forum:${RELEASE_TAG}
+          docker pull ghcr.io/${{ github.repository }}-credentiald:${RELEASE_TAG}
           \`\`\`
 
           \`latest\` now points at these exact manifests:
 
           - Monika: \`${MONIKA_DIGEST}\`
           - Forum: \`${FORUM_DIGEST}\`
+          - Credentiald: \`${CREDENTIALD_DIGEST}\`
 
           The immutable source candidate is \`${CANDIDATE_TAG}\`.
 
@@ -329,7 +352,8 @@ jobs:
             "$FULL_SHA" \
             "ghcr.io/${{ github.repository }}" \
             "$MONIKA_DIGEST" \
-            "$FORUM_DIGEST"
+            "$FORUM_DIGEST" \
+            "$CREDENTIALD_DIGEST"
 
           if [ "${{ steps.candidate.outputs.existing_draft }}" != "true" ]; then
             gh release create "$RELEASE_TAG" \

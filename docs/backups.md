@@ -220,3 +220,13 @@ fails the systemd unit so ntfy and the Control freshness path can surface it. Tr
 that as an integrity incident: preserve the immutable object, inspect the named
 source records, and repair or explicitly account for the source corruption rather
 than disabling validation.
+
+### Credential custody preview
+
+The optional `compose.credentiald.yaml` preview uses an external private
+`MONIKA_CREDENTIALD_HOME`. The checkout-only capture described above does **not**
+protect this location. Do not migrate production until the capture contract
+covers the store, a matching Forum database and protected recovery keys. An
+isolated restore must run credentiald `verify` with the recovered root; SQLite
+integrity alone cannot verify that records decrypt. Never attach a restored
+instance to production operations during a drill.

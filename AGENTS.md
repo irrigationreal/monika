@@ -7,6 +7,7 @@ This repo builds Monika's runtime containers and supporting services.
 - `Containerfile`, `entrypoint.sh`, `compose.yaml.example` — primary standalone Monika runtime deployment template.
 - `compose.yaml` — local ignored deployment file copied from `compose.yaml.example`.
 - `services/agentd/` — Pi-backed HTTP/SSE daemon used by alternate frontends.
+- `services/credentiald/` — standalone encrypted credential custody.
 - `services/memstore/` — SQLite FTS5 memory/observation service.
 - `services/forum/` — Monika forum frontend imported from `irrigationreal/monika-forum`.
 - `config/extensions/` — bundled Pi extensions copied into the image; this repo is the runtime source of truth for extensions.
@@ -54,13 +55,15 @@ Current CI gates:
 
 - `monika-container-checks` from `CI / Monika Container` — builds the Monika runtime image and runs `tests/smoke/monika-runtime.sh` when runtime-relevant files change.
 - `forum-container-checks` from `CI / Forum Container` — runs forum unit/E2E tests and builds the forum image when forum-relevant files change.
+- `credentiald-container-checks` from `CI / Credentiald Container` — encrypted storage tests and image smoke.
 - `integration-checks` from `CI / Integration` — runs focused agentd/forum compatibility tests when either service or the integration contract changes.
 
 Image publishing workflows:
 
 - `Image / Monika` publishes multi-arch `ghcr.io/irrigationreal/monika:main` and `sha-*` from `main`.
 - `Image / Forum` publishes multi-arch `ghcr.io/irrigationreal/monika-forum:main` and `sha-*` from `main`.
-- `Release / Nightly` builds Monika and Forum from the same commit, publishes immutable `candidate-<full-sha>` manifests, updates rolling `:nightly` images, and recreates the `nightly` prerelease when `main` changes.
+- `Image / Credentiald` publishes multi-arch `ghcr.io/irrigationreal/monika-credentiald:main` and `sha-*` from `main`.
+- `Release / Nightly` builds Monika, Forum and credentiald from the same commit, publishes immutable `candidate-<full-sha>` manifests, updates rolling `:nightly` images, and recreates the `nightly` prerelease when `main` changes.
 - `Release / Stable` runs daily and promotes the current coordinated candidate to a release tag based on its UTC publication date and to `latest` after a seven-day soak. Manual dispatch can bypass only the timer. It promotes exact digests and does not rebuild artifacts. See `docs/releases.md`.
 
 ## Container commands

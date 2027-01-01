@@ -499,3 +499,7 @@ legacy format with disposable records and the management API. Run
 `tests/smoke/credentiald.sh <image>` to check initialization, HTTP writes and
 reopening a disposable volume without a network or host data mounts. See
 [`services/credentiald/README.md`](../services/credentiald/README.md).
+
+`tests/smoke/credentiald-compose.sh <image>` uses the Compose overlay with a
+Node protocol fixture instead of a production Forum and reopens an offline copy
+of the credential database. It does not exercise a complete stack upgrade.

@@ -58,8 +58,14 @@ CANCEL_DRAIN_ON_EXIT=0
 FORUM_ADMISSION_ACQUIRED=0
 MONIKA_UPDATE_NEEDED=0
 FORUM_UPDATE_NEEDED=0
+CREDENTIALD_UPDATE_NEEDED=0
 COMPOSE_ARGS=(-f "$COMPOSE_FILE")
-STATUS_SERVICES=(monika forum)
+MANAGED_SERVICES=(monika forum)
+if [ "${MONIKA_DEPLOY_CREDENTIALD:-0}" = 1 ]; then
+  MANAGED_SERVICES+=(credentiald)
+  COMPOSE_ARGS+=(-f "$ROOT/compose.credentiald.yaml")
+fi
+STATUS_SERVICES=("${MANAGED_SERVICES[@]}")
 if [ "$PUBLIC_INGRESS" = "1" ]; then
   COMPOSE_ARGS+=(--profile public-ingress)
   STATUS_SERVICES+=(cloudflared)
@@ -113,6 +119,10 @@ configure_image_selection() {
       echo "MONIKA_IMAGE and MONIKA_FORUM_IMAGE must both be non-empty" >&2
       exit 64
     fi
+    if [ "${MONIKA_DEPLOY_CREDENTIALD:-0}" = 1 ] && [ -z "${MONIKA_CREDENTIALD_IMAGE:-}" ]; then
+      echo 'credentiald requires a coordinated image override' >&2
+      exit 64
+    fi
     EXPLICIT_IMAGE_OVERRIDES=1
     export MONIKA_IMAGE MONIKA_FORUM_IMAGE
     return 0
@@ -120,6 +130,7 @@ configure_image_selection() {
 
   case "$RELEASE_CHANNEL" in
     main)
+      export MONIKA_CREDENTIALD_IMAGE="ghcr.io/irrigationreal/monika-credentiald:main"
       export MONIKA_IMAGE="ghcr.io/irrigationreal/monika:main"
       export MONIKA_FORUM_IMAGE="ghcr.io/irrigationreal/monika-forum:main"
       ;;
@@ -264,18 +275,20 @@ try:
         raise ValueError("asset has unknown or missing top-level fields")
     if type(data["schemaVersion"]) is not int or data["schemaVersion"] != 1:
         raise ValueError("schemaVersion must equal 1")
-    if type(data["deploymentContractVersion"]) is not int or data["deploymentContractVersion"] != 1:
-        raise ValueError("deploymentContractVersion must equal 1")
+    if type(data["deploymentContractVersion"]) is not int or data["deploymentContractVersion"] not in (1, 2):
+        raise ValueError("unsupported deploymentContractVersion")
     if data["stableTag"] != sys.argv[2]:
         raise ValueError("stableTag does not match the latest release")
     if data["commit"] != sys.argv[3] or not re.fullmatch(r"[0-9a-f]{40}", data["commit"]):
         raise ValueError("commit does not match the latest release")
     images = data["images"]
-    if not isinstance(images, dict) or set(images) != {"monika", "forum"}:
-        raise ValueError("images must contain exactly monika and forum")
     expected = {"monika": MONIKA_REPOSITORY, "forum": FORUM_REPOSITORY}
+    if data["deploymentContractVersion"] == 2:
+        expected["credentiald"] = MONIKA_REPOSITORY + "-credentiald"
+    if not isinstance(images, dict) or set(images) != set(expected):
+        raise ValueError("images do not match deployment contract")
     output = []
-    for name in ("monika", "forum"):
+    for name in expected:
         image = images[name]
         if not isinstance(image, dict) or set(image) != {"repository", "manifestDigest"}:
             raise ValueError(f"{name} image has unknown or missing fields")
@@ -296,6 +309,10 @@ PY
   {
     IFS= read -r MONIKA_IMAGE
     IFS= read -r MONIKA_FORUM_IMAGE
+    if [ "${MONIKA_DEPLOY_CREDENTIALD:-0}" = 1 ]; then
+      IFS= read -r MONIKA_CREDENTIALD_IMAGE || tempfail "legacy release lacks credentiald"
+      export MONIKA_CREDENTIALD_IMAGE
+    fi
   } < "$validated"
   export MONIKA_IMAGE MONIKA_FORUM_IMAGE
   echo "resolved stable release $STABLE_RELEASE_TAG at $STABLE_RELEASE_COMMIT"
@@ -530,12 +547,15 @@ stable_revision_guards() {
     tempfail "stable image OCI revision labels do not match release commit $STABLE_RELEASE_COMMIT"
   fi
 
+  if [ "${MONIKA_DEPLOY_CREDENTIALD:-0}" = 1 ] && [ "$(image_revision "$MONIKA_CREDENTIALD_IMAGE")" != "$STABLE_RELEASE_COMMIT" ]; then
+    tempfail "credentiald image revision does not match stable release"
+  fi
   if [ "${MONIKA_DEPLOY_ALLOW_STABLE_MIGRATION:-0}" = "1" ]; then
     echo "stable migration acknowledgement accepted for this deploy attempt"
     return 0
   fi
 
-  for service in monika forum; do
+  for service in "${MANAGED_SERVICES[@]}"; do
     running_revision="$(container_revision "$service")"
     # No running container is a fresh-install path. Exact revision equality and
     # an ancestor relationship are safe forward advances.
@@ -714,8 +734,8 @@ ensure_public_ingress() {
 }
 
 pull_images() {
-  # Runtime autodeploy tracks only the coordinated Monika/forum images.
-  compose pull monika forum
+  # Pull all enabled components of the coordinated release.
+  compose pull "${MANAGED_SERVICES[@]}"
 }
 
 update_needed() {
@@ -734,8 +754,15 @@ update_needed() {
     FORUM_UPDATE_NEEDED=1
   fi
 
-  if [ "$MONIKA_UPDATE_NEEDED" = "1" ] || [ "$FORUM_UPDATE_NEEDED" = "1" ]; then
-    echo "image update detected: monika=$MONIKA_UPDATE_NEEDED forum=$FORUM_UPDATE_NEEDED"
+  if [ "${MONIKA_DEPLOY_CREDENTIALD:-0}" = 1 ]; then
+    local target
+    target="$(image_id "$MONIKA_CREDENTIALD_IMAGE")"
+    if [ -z "$target" ] || [ "$(container_image_id credentiald)" != "$target" ]; then
+      CREDENTIALD_UPDATE_NEEDED=1
+    fi
+  fi
+  if [ "$MONIKA_UPDATE_NEEDED" = "1" ] || [ "$FORUM_UPDATE_NEEDED" = "1" ] || [ "$CREDENTIALD_UPDATE_NEEDED" = 1 ]; then
+    echo "image update detected: monika=$MONIKA_UPDATE_NEEDED forum=$FORUM_UPDATE_NEEDED credentiald=$CREDENTIALD_UPDATE_NEEDED"
     return 0
   fi
   echo "images already current; no deploy needed"
@@ -867,7 +894,7 @@ if [ "$MODE" = "deploy" ]; then
 fi
 
 acquire_forum_admission
-if [ "$MODE" = "backup-only" ] || [ "$MONIKA_UPDATE_NEEDED" = "1" ]; then
+if [ "$MODE" = "backup-only" ] || [ "$MONIKA_UPDATE_NEEDED" = "1" ] || [ "$CREDENTIALD_UPDATE_NEEDED" = 1 ]; then
   drain_agentd
 fi
 create_backup
@@ -882,7 +909,7 @@ fi
 # A long backup or an external drain cancel could reopen the race window. If the
 # monika container is going to be recreated, renew the agentd drain immediately
 # before Docker receives control.
-if [ "$MONIKA_UPDATE_NEEDED" = "1" ]; then
+if [ "$MONIKA_UPDATE_NEEDED" = "1" ] || [ "$CREDENTIALD_UPDATE_NEEDED" = 1 ]; then
   drain_agentd
 fi
 
@@ -890,6 +917,16 @@ fi
 # immediately before Compose receives control. Failure is closed: an expired or
 # replaced lease owner cannot proceed to container replacement.
 acquire_forum_admission
+
+if [ "$CREDENTIALD_UPDATE_NEEDED" = 1 ]; then
+  compose up -d --no-deps --wait --wait-timeout 90 credentiald
+  acquire_forum_admission
+  if [ "$MONIKA_UPDATE_NEEDED" = 1 ]; then
+    drain_agentd
+  else
+    wait_for_agentd_drain_cancel_after_deploy
+  fi
+fi
 
 if [ "$MONIKA_UPDATE_NEEDED" = "1" ]; then
   # Replace Monika independently. A replacement restores the durable drain and
