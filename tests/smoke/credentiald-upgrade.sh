@@ -51,7 +51,7 @@ volumes:
   forum:
 YAML
 # Never reuse the production container name, even with a different project ID.
-sed '/container_name:/d; /^  credentiald:/d; /networks: \[credential-egress\]/d' compose.credentiald-stanza.yaml >"$root/mask.yaml"
+sed '/container_name:/d; /^  credentiald:/d; /networks: \[credential-egress\]/d' compose.credentiald-checkout.yaml >"$root/mask.yaml"
 base() { docker compose --project-directory "$PWD" -p "upgrade-$$" -f "$root/base.yaml" "$@"; }
 stack() { base -f "$root/mask.yaml" -f compose.credentiald.yaml "$@"; }
 cleanup() {

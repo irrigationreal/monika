@@ -129,4 +129,4 @@ with JSON on stdin. For a remote checkout use the explicit trusted-target
 See `services/credentiald/README.md` for supported actions and exclusions.
 Do not broaden a locked worker's target. Do not retry uncertain mutations
 without inspecting their effects. Only an operator outside the active runtime
-may perform `docs/credential-cutover.md`.
+may stop writers and migrate a live credential store.
