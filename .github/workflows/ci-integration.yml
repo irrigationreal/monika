@@ -43,6 +43,8 @@ jobs:
               'Containerfile' \
               'entrypoint.sh' \
               'config/extensions/' \
+              'services/credentiald/' \
+              'compose.credentiald*.yaml' \
               'services/agentd/' \
               'services/forum/' \
               'tests/integration/' \

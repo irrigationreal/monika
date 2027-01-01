@@ -21,6 +21,17 @@ describe('secret routes', () => {
     await instance.ready();
     return instance;
   }
+  it('blocks anonymous and non-admin connection management', async () => {
+    const instance = await app();
+    const owner = store.createIdentity('Owner');
+    store.createAuthSession('member-token', owner.id);
+    const url = '/admin/agent-connections';
+    expect((await instance.inject({ method: 'GET', url })).statusCode).toBe(401);
+    const headers = { authorization: 'Bearer member-token' };
+    expect((await instance.inject({ method: 'GET', url, headers })).statusCode).toBe(403);
+    expect((await instance.inject({ method: 'DELETE', url: `${url}/github`, headers })).statusCode).toBe(403);
+    await instance.close();
+  });
   it('requires browser sessions, enforces SQL-backed ownership, and never returns plaintext', async () => {
     const instance = await app();
     const owner = store.createIdentity('Owner');

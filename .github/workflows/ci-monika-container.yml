@@ -89,6 +89,8 @@ jobs:
 
       - name: Check deploy drain lifecycle
         run: tests/smoke/deploy-if-safe-drain-lifecycle.sh
+      - name: Check offline credential staging guards
+        run: tests/smoke/credentiald-stage.sh
 
       - name: Check coordinated stable release channel
         run: tests/smoke/stable-release-channel.sh
@@ -131,6 +133,8 @@ jobs:
 
       - name: Smoke-test Monika runtime image
         run: tests/smoke/monika-runtime.sh monika-test
+      - name: Exercise authenticated Git against a loopback TLS fixture
+        run: tests/smoke/credentiald-transport.sh monika-test
 
   # Gate job — branch protection should require this check.
   monika-container-checks:

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Pull and apply the Monika + forum images only when the runtime reports that
+# Pull and apply the managed application images only when the runtime reports that
 # stopping containers is safe. Exit 75 (EX_TEMPFAIL) when a deploy should be
 # retried later rather than forced.
 #
@@ -10,12 +10,16 @@ set -euo pipefail
 # --backup-only to create a quiescence-gated backup without deploying.
 
 MODE="deploy"
+if [ "${1:-}" = "--activate-credentiald" ]; then
+  MODE=activate
+  shift
+fi
 if [ "${1:-}" = "--backup-only" ]; then
   MODE="backup-only"
   shift
 fi
 if [ "$#" -ne 0 ]; then
-  echo "usage: $0 [--backup-only]" >&2
+  echo "usage: $0 [--backup-only|--activate-credentiald]" >&2
   exit 64
 fi
 
@@ -58,8 +62,20 @@ CANCEL_DRAIN_ON_EXIT=0
 FORUM_ADMISSION_ACQUIRED=0
 MONIKA_UPDATE_NEEDED=0
 FORUM_UPDATE_NEEDED=0
+CREDENTIALD_UPDATE_NEEDED=0
+CREDENTIALD_FENCED=0
 COMPOSE_ARGS=(-f "$COMPOSE_FILE")
-STATUS_SERVICES=(monika forum)
+MANAGED_SERVICES=(monika forum)
+if [ -e "$ROOT/runtime/credentiald/enabled" ]; then
+  export MONIKA_DEPLOY_CREDENTIALD=1 MONIKA_CREDENTIALD_HOME="$ROOT/runtime/credentiald"
+  export MONIKA_CREDENTIALD_UID="$(id -u)" MONIKA_CREDENTIALD_GID="$(id -g)"
+  COMPOSE_ARGS+=(-f "$ROOT/compose.credentiald-stanza.yaml")
+fi
+if [ "${MONIKA_DEPLOY_CREDENTIALD:-0}" = 1 ]; then
+  MANAGED_SERVICES+=(credentiald)
+  COMPOSE_ARGS+=(-f "$ROOT/compose.credentiald.yaml")
+fi
+STATUS_SERVICES=("${MANAGED_SERVICES[@]}")
 if [ "$PUBLIC_INGRESS" = "1" ]; then
   COMPOSE_ARGS+=(--profile public-ingress)
   STATUS_SERVICES+=(cloudflared)
@@ -113,6 +129,10 @@ configure_image_selection() {
       echo "MONIKA_IMAGE and MONIKA_FORUM_IMAGE must both be non-empty" >&2
       exit 64
     fi
+    if [ "${MONIKA_DEPLOY_CREDENTIALD:-0}" = 1 ] && [ -z "${MONIKA_CREDENTIALD_IMAGE:-}" ]; then
+      echo 'credentiald requires a coordinated image override' >&2
+      exit 64
+    fi
     EXPLICIT_IMAGE_OVERRIDES=1
     export MONIKA_IMAGE MONIKA_FORUM_IMAGE
     return 0
@@ -120,6 +140,7 @@ configure_image_selection() {
 
   case "$RELEASE_CHANNEL" in
     main)
+      export MONIKA_CREDENTIALD_IMAGE="ghcr.io/irrigationreal/monika-credentiald:main"
       export MONIKA_IMAGE="ghcr.io/irrigationreal/monika:main"
       export MONIKA_FORUM_IMAGE="ghcr.io/irrigationreal/monika-forum:main"
       ;;
@@ -264,18 +285,20 @@ try:
         raise ValueError("asset has unknown or missing top-level fields")
     if type(data["schemaVersion"]) is not int or data["schemaVersion"] != 1:
         raise ValueError("schemaVersion must equal 1")
-    if type(data["deploymentContractVersion"]) is not int or data["deploymentContractVersion"] != 1:
-        raise ValueError("deploymentContractVersion must equal 1")
+    if type(data["deploymentContractVersion"]) is not int or data["deploymentContractVersion"] not in (1, 2):
+        raise ValueError("unsupported deploymentContractVersion")
     if data["stableTag"] != sys.argv[2]:
         raise ValueError("stableTag does not match the latest release")
     if data["commit"] != sys.argv[3] or not re.fullmatch(r"[0-9a-f]{40}", data["commit"]):
         raise ValueError("commit does not match the latest release")
     images = data["images"]
-    if not isinstance(images, dict) or set(images) != {"monika", "forum"}:
-        raise ValueError("images must contain exactly monika and forum")
     expected = {"monika": MONIKA_REPOSITORY, "forum": FORUM_REPOSITORY}
+    if data["deploymentContractVersion"] == 2:
+        expected["credentiald"] = MONIKA_REPOSITORY + "-credentiald"
+    if not isinstance(images, dict) or set(images) != set(expected):
+        raise ValueError("images do not match deployment contract")
     output = []
-    for name in ("monika", "forum"):
+    for name in expected:
         image = images[name]
         if not isinstance(image, dict) or set(image) != {"repository", "manifestDigest"}:
             raise ValueError(f"{name} image has unknown or missing fields")
@@ -296,12 +319,40 @@ PY
   {
     IFS= read -r MONIKA_IMAGE
     IFS= read -r MONIKA_FORUM_IMAGE
+    if [ "${MONIKA_DEPLOY_CREDENTIALD:-0}" = 1 ]; then
+      IFS= read -r MONIKA_CREDENTIALD_IMAGE || tempfail "legacy release lacks credentiald"
+      export MONIKA_CREDENTIALD_IMAGE
+    fi
   } < "$validated"
   export MONIKA_IMAGE MONIKA_FORUM_IMAGE
   echo "resolved stable release $STABLE_RELEASE_TAG at $STABLE_RELEASE_COMMIT"
 }
 
+credential_fence() {
+  compose exec -T credentiald node --input-type=module -e '
+    import {readFileSync} from "node:fs";
+    const headers = {authorization:`Bearer ${readFileSync("/keys/management","utf8").trim()}`, "x-deploy-operation":process.argv[2]};
+    const r = await fetch(`http://127.0.0.1:7730/v1/${process.argv[1]}`, {method:"POST",headers,signal:AbortSignal.timeout(5000)});
+    if (!r.ok || !(await r.json()).ok) process.exit(1);
+  ' "$1" "$FORUM_ADMISSION_OPERATION_ID"
+}
+
+fence_credentials() {
+  if [[ ${MONIKA_DEPLOY_CREDENTIALD:-0} == 1 ]]; then
+    CREDENTIALD_FENCED=1
+    credential_fence drain || tempfail 'credentiald busy or unavailable'
+  fi
+}
+
+resume_credentials() {
+  if [[ $CREDENTIALD_FENCED == 1 ]]; then
+    credential_fence resume || return 1
+    CREDENTIALD_FENCED=0
+  fi
+}
+
 release_deploy_guards() {
+  resume_credentials || echo 'Credential lease release unconfirmed; check broker before retry' >&2
   if [ -n "$STABLE_METADATA_DIR" ]; then
     rm -rf "$STABLE_METADATA_DIR"
   fi
@@ -530,12 +581,15 @@ stable_revision_guards() {
     tempfail "stable image OCI revision labels do not match release commit $STABLE_RELEASE_COMMIT"
   fi
 
+  if [ "${MONIKA_DEPLOY_CREDENTIALD:-0}" = 1 ] && [ "$(image_revision "$MONIKA_CREDENTIALD_IMAGE")" != "$STABLE_RELEASE_COMMIT" ]; then
+    tempfail "credentiald image revision does not match stable release"
+  fi
   if [ "${MONIKA_DEPLOY_ALLOW_STABLE_MIGRATION:-0}" = "1" ]; then
     echo "stable migration acknowledgement accepted for this deploy attempt"
     return 0
   fi
 
-  for service in monika forum; do
+  for service in "${MANAGED_SERVICES[@]}"; do
     running_revision="$(container_revision "$service")"
     # No running container is a fresh-install path. Exact revision equality and
     # an ancestor relationship are safe forward advances.
@@ -714,8 +768,8 @@ ensure_public_ingress() {
 }
 
 pull_images() {
-  # Runtime autodeploy tracks only the coordinated Monika/forum images.
-  compose pull monika forum
+  # Pull all enabled components of the coordinated release.
+  compose pull "${MANAGED_SERVICES[@]}"
 }
 
 update_needed() {
@@ -734,8 +788,15 @@ update_needed() {
     FORUM_UPDATE_NEEDED=1
   fi
 
-  if [ "$MONIKA_UPDATE_NEEDED" = "1" ] || [ "$FORUM_UPDATE_NEEDED" = "1" ]; then
-    echo "image update detected: monika=$MONIKA_UPDATE_NEEDED forum=$FORUM_UPDATE_NEEDED"
+  if [ "${MONIKA_DEPLOY_CREDENTIALD:-0}" = 1 ]; then
+    local target
+    target="$(image_id "$MONIKA_CREDENTIALD_IMAGE")"
+    if [ -z "$target" ] || [ "$(container_image_id credentiald)" != "$target" ]; then
+      CREDENTIALD_UPDATE_NEEDED=1
+    fi
+  fi
+  if [ "$MONIKA_UPDATE_NEEDED" = "1" ] || [ "$FORUM_UPDATE_NEEDED" = "1" ] || [ "$CREDENTIALD_UPDATE_NEEDED" = 1 ]; then
+    echo "image update detected: monika=$MONIKA_UPDATE_NEEDED forum=$FORUM_UPDATE_NEEDED credentiald=$CREDENTIALD_UPDATE_NEEDED"
     return 0
   fi
   echo "images already current; no deploy needed"
@@ -845,8 +906,78 @@ prune_docker_images() {
   docker image prune -f --filter "until=$DOCKER_PRUNE_UNTIL"
 }
 
+activate_credentiald() {
+  # Never run from an agent session. The host must have suspended updates and
+  # ingress and verified a recovery copy before opting into this operation.
+  [[ $ROOT == /home/monika/repos/monika && $COMPOSE_FILE == "$ROOT/compose.yaml" &&
+     ${MONIKA_CUTOVER_ACK:-} == offline-recovery-verified && ! -e runtime/credentiald &&
+     $RELEASE_CHANNEL == main && $REQUIRE_GIT_CURRENT == 1 ]] || exit 64
+  [[ $(git branch --show-current) == main && $(git rev-parse HEAD) == "$(git rev-parse origin/main)" ]]
+  if [[ $(systemctl show --property=ActiveState --value monika-redeploy.timer) != inactive ||
+        $(systemctl show --property=ActiveState --value monika-redeploy.service) != inactive ]]; then
+    tempfail 'Pause the scheduler first'
+  fi
+  local ingress
+  ingress=$(docker compose -f compose.yaml --profile public-ingress ps -q cloudflared)
+  if [[ -n $ingress ]]; then
+    tempfail 'Stop public ingress for the maintenance window first'
+  fi
+  local commit image component revision
+  commit=$(git rev-parse HEAD)
+  for component in monika monika-forum monika-credentiald; do
+    image="ghcr.io/irrigationreal/$component:main"
+    docker pull "$image"
+    revision=$(image_revision "$image")
+    [[ $revision == "$commit" ]] || tempfail "Waiting for $component at $commit"
+    image=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")
+    [[ $image == "ghcr.io/irrigationreal/$component@sha256:"* ]] || exit 65
+    case $component in
+      monika) export MONIKA_IMAGE="$image" ;;
+      monika-forum) export MONIKA_FORUM_IMAGE="$image" ;;
+      monika-credentiald) export MONIKA_CREDENTIALD_IMAGE="$image" ;;
+    esac
+  done
+  acquire_forum_admission
+  [[ $FORUM_ADMISSION_ACQUIRED == 1 ]] || tempfail 'Admission fencing required'
+  drain_agentd
+  create_backup
+  drain_agentd
+  acquire_forum_admission
+  [[ $FORUM_ADMISSION_ACQUIRED == 1 ]] || tempfail 'Admission fencing lost'
+  compose stop forum
+  FORUM_ADMISSION_ACQUIRED=0
+  drain_agentd
+  compose stop monika
+  CANCEL_DRAIN_ON_EXIT=0
+  echo 'Writers stopped. On failure keep ingress and timer stopped; see docs/credential-cutover.md.'
+  scripts/stage-stanza-credentials "$ROOT" "$MONIKA_CREDENTIALD_IMAGE"
+  export MONIKA_CREDENTIALD_HOME="$ROOT/runtime/credentiald"
+  export MONIKA_CREDENTIALD_UID="$(id -u)" MONIKA_CREDENTIALD_GID="$(id -g)"
+  COMPOSE_ARGS+=(-f "$ROOT/compose.credentiald-stanza.yaml" -f "$ROOT/compose.credentiald.yaml")
+  compose config -q
+  compose up -d --no-deps --no-build --pull never --wait --wait-timeout 90 credentiald
+  compose up -d --no-deps --no-build --pull never --force-recreate monika
+  wait_for_agentd_drain_cancel_after_deploy
+  compose exec -T monika monika-access list >/dev/null
+  compose up -d --no-deps --no-build --pull never --force-recreate forum
+  wait_for_forum_ready_after_deploy
+  for component in forum monika; do
+    compose exec -T "$component" node -e 'if(require("node:fs").existsSync("/workspace/monika/runtime/credentiald/keys/root"))process.exit(1)'
+  done
+  compose exec -T forum node_modules/.bin/tsx -e 'require("./src/secretBroker").manageConnection("GET").catch(()=>process.exit(1))'
+  touch runtime/credentiald/enabled
+  echo 'Activated. Validate recovery before restoring the timer and ingress.'
+}
+
 cd "$ROOT"
 require_git_current
+if [[ -d runtime/credentiald && ! -e runtime/credentiald/enabled ]]; then
+  tempfail 'Incomplete credential migration: manual recovery required'
+fi
+if [[ $MODE == activate ]]; then
+  activate_credentiald
+  exit 0
+fi
 
 if [ "$MODE" = "deploy" ]; then
   configure_image_selection
@@ -859,7 +990,10 @@ if [ "$MODE" = "deploy" ]; then
     stable_revision_guards
   fi
   if ! update_needed; then
-    # A prior replacement can have installed both target image IDs and then
+    if [[ ${MONIKA_DEPLOY_CREDENTIALD:-0} == 1 ]]; then
+      compose exec -T credentiald node -e 'fetch("http://127.0.0.1:7730/healthz").then(r=>process.exit(r.ok?0:1))' || tempfail 'credentiald is not healthy'
+    fi
+    # A prior replacement can have installed target image IDs and then
     # failed its readiness gate. Do not turn the next retry into false success.
     wait_for_forum_ready_after_deploy
     exit 0
@@ -867,9 +1001,10 @@ if [ "$MODE" = "deploy" ]; then
 fi
 
 acquire_forum_admission
-if [ "$MODE" = "backup-only" ] || [ "$MONIKA_UPDATE_NEEDED" = "1" ]; then
+if [ "$MODE" = "backup-only" ] || [ "$MONIKA_UPDATE_NEEDED" = "1" ] || [ "$CREDENTIALD_UPDATE_NEEDED" = 1 ]; then
   drain_agentd
 fi
+fence_credentials
 create_backup
 
 if [ "$MODE" = "backup-only" ]; then
@@ -882,7 +1017,7 @@ fi
 # A long backup or an external drain cancel could reopen the race window. If the
 # monika container is going to be recreated, renew the agentd drain immediately
 # before Docker receives control.
-if [ "$MONIKA_UPDATE_NEEDED" = "1" ]; then
+if [ "$MONIKA_UPDATE_NEEDED" = "1" ] || [ "$CREDENTIALD_UPDATE_NEEDED" = 1 ]; then
   drain_agentd
 fi
 
@@ -891,7 +1026,20 @@ fi
 # replaced lease owner cannot proceed to container replacement.
 acquire_forum_admission
 
+fence_credentials
+if [ "$CREDENTIALD_UPDATE_NEEDED" = 1 ]; then
+  compose up -d --no-deps --wait --wait-timeout 90 credentiald
+  resume_credentials
+  acquire_forum_admission
+  if [ "$MONIKA_UPDATE_NEEDED" = 1 ]; then
+    drain_agentd
+  else
+    wait_for_agentd_drain_cancel_after_deploy
+  fi
+fi
+
 if [ "$MONIKA_UPDATE_NEEDED" = "1" ]; then
+  resume_credentials
   # Replace Monika independently. A replacement restores the durable drain and
   # cannot satisfy its healthy-only Compose contract until this process regains
   # control, cancels that drain, and proves the new agentd healthy/undrained.
@@ -905,6 +1053,7 @@ if [ "$FORUM_UPDATE_NEEDED" = "1" ]; then
     # Renew it after Monika startup before the second replacement boundary.
     acquire_forum_admission
   fi
+  resume_credentials
   # --no-deps is the safety boundary: a forum-only update cannot recreate
   # Monika because of unrelated Compose configuration drift. For a joint update,
   # agentd was already proved healthy above before Forum is replaced.

@@ -111,6 +111,16 @@ and explicit omission references are projected to the provider. See
 [image context retention](deployment.md#image-context-retention) for defaults,
 lossiness, recovery and transport limits.
 
+### Optional credentiald
+
+The [credential service](../services/credentiald/README.md) owns its encrypted
+store, not sessions or memory. Forum browser administrators manage agent
+connections over a distinct management channel. Runtime processes can use
+those connections through a separate operational channel. All code within a
+trusted runtime can exercise that authority; separate containers do not
+isolate an administrator of the Docker host. The default legacy installation
+continues to use agentd for personal secret custody.
+
 ### agentd
 
 `agentd` embeds Pi through its SDK and exposes conversation, model, context,

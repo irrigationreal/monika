@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
-import { SecretWriteRequestSchema } from '@irrigationreal/codex-forum-contracts';
+import { manageConnection } from '../secretBroker';
+import { ConnectionKindSchema, ConnectionListSchema, ConnectionWriteSchema, SecretWriteRequestSchema } from '@irrigationreal/codex-forum-contracts';
 
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 
@@ -31,6 +32,28 @@ export function registerSecretRoutes({ app, store, access, broker }: { app: Fast
     return parsed.data;
   };
   const privateResponse = (reply: { header: (name: string, value: string) => unknown }) => reply.header('cache-control', 'no-store');
+
+  app.get('/admin/agent-connections', async (request, reply) => {
+    adminUser(request);
+    privateResponse(reply);
+    if (!process.env['MONIKA_CREDENTIALD_BASE_URL']) return { available: false };
+    try {
+      return { available: true, ...ConnectionListSchema.parse(await manageConnection('GET')) };
+    } catch { throw app.httpErrors.serviceUnavailable('Credential service unavailable'); }
+  });
+  for (const method of ['PUT', 'DELETE'] as const) {
+    app.route({ method, url: '/admin/agent-connections/:kind', handler: async (request, reply) => {
+      adminUser(request);
+      privateResponse(reply);
+      const kind = ConnectionKindSchema.safeParse((request.params as { kind: string }).kind);
+      const data = method === 'PUT' ? ConnectionWriteSchema.safeParse(request.body) : undefined;
+      if (!kind.success || (data && !data.success)) throw app.httpErrors.badRequest('Invalid connection');
+      try {
+        await manageConnection(method, kind.data, data?.data);
+        return { ok: true };
+      } catch { throw app.httpErrors.serviceUnavailable('Connection rejected or service unavailable'); }
+    } });
+  }
 
   app.get('/secrets', async (request, reply) => {
     privateResponse(reply);

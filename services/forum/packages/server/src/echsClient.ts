@@ -794,6 +794,7 @@ export class EchsClient {
     if (this.apiToken) headers['Authorization'] = `Bearer ${this.apiToken}`;
     if (opts?.body) headers['Content-Type'] = 'application/json';
     const fetchInit: RequestInit = { method, headers };
+    if (path.startsWith('/v1/internal/secrets/')) fetchInit.redirect = 'error';
     if (opts?.body) fetchInit.body = JSON.stringify(opts.body);
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), opts?.timeoutMs ?? 30_000);
@@ -824,8 +825,8 @@ export class EchsClient {
     if (!response.ok) {
       if (path.startsWith('/v1/internal/secrets/') && (response.status === 401 || response.status === 503)) {
         const message = response.status === 401
-          ? 'Secret storage is unavailable: Forum and agentd broker credentials are missing or mismatched. An administrator must configure the shared internal token and redeploy both services. Signing in again will not fix this.'
-          : 'Secret storage is unavailable. An administrator must check agentd encryption-key configuration and service health.';
+          ? 'Secret storage is unavailable: Forum and secret broker credentials are missing or mismatched. An administrator must configure the shared internal token and redeploy both services. Signing in again will not fix this.'
+          : 'Secret storage is unavailable. An administrator must check broker encryption-key configuration and service health.';
         throw Object.assign(new Error(message), { statusCode: 503 });
       }
       const message = `ECHS ${response.status}: ${typeof data === 'string' ? data : JSON.stringify(data)}`;

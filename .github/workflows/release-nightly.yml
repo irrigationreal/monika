@@ -198,6 +198,74 @@ jobs:
             "${IMAGE}:${CANDIDATE_TAG}-amd64" \
             "${IMAGE}:${CANDIDATE_TAG}-arm64"
 
+  credentiald-build:
+    needs: check-changes
+    if: needs.check-changes.outputs.should_build == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          ref: ${{ needs.check-changes.outputs.full_sha }}
+
+      - uses: docker/setup-buildx-action@d7f5e7f509e45cec5c76c4d5afdd7de93d0b3df5 # v4
+
+      - uses: docker/login-action@650006c6eb7dba73a995cc03b0b2d7f5ca915bee # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@f9f3042f7e2789586610d6e8b85c8f03e5195baf # v7
+        with:
+          context: ./services/credentiald
+          file: ./services/credentiald/Containerfile
+          push: true
+          provenance: false
+          tags: |
+            ghcr.io/${{ github.repository }}-credentiald:nightly-${{ matrix.arch }}
+            ghcr.io/${{ github.repository }}-credentiald:${{ needs.check-changes.outputs.candidate_tag }}-${{ matrix.arch }}
+          labels: |
+            org.opencontainers.image.revision=${{ needs.check-changes.outputs.full_sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.created=${{ needs.check-changes.outputs.build_date }}
+          build-args: |
+            MONIKA_BUILD_COMMIT=${{ needs.check-changes.outputs.full_sha }}
+            MONIKA_BUILD_SOURCE=${{ github.server_url }}/${{ github.repository }}
+            MONIKA_BUILD_DATE=${{ needs.check-changes.outputs.build_date }}
+          cache-from: type=gha,scope=credentiald-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=credentiald-${{ matrix.arch }}
+
+  credentiald-manifest:
+    runs-on: ubuntu-latest
+    needs: [check-changes, credentiald-build]
+    if: needs.check-changes.outputs.should_build == 'true'
+    steps:
+      - uses: docker/setup-buildx-action@d7f5e7f509e45cec5c76c4d5afdd7de93d0b3df5 # v4
+
+      - uses: docker/login-action@650006c6eb7dba73a995cc03b0b2d7f5ca915bee # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Create immutable credentiald manifest
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}-credentiald
+          CANDIDATE_TAG: ${{ needs.check-changes.outputs.candidate_tag }}
+        run: |
+          docker buildx imagetools create \
+            -t "${IMAGE}:${CANDIDATE_TAG}" \
+            "${IMAGE}:${CANDIDATE_TAG}-amd64" \
+            "${IMAGE}:${CANDIDATE_TAG}-arm64"
+
   release:
     runs-on: ubuntu-latest
     if: needs.check-changes.outputs.should_build == 'true'
@@ -205,6 +273,7 @@ jobs:
       - check-changes
       - monika-manifest
       - forum-manifest
+      - credentiald-manifest
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
         with:
@@ -224,6 +293,7 @@ jobs:
         env:
           MONIKA_IMAGE: ghcr.io/${{ github.repository }}
           FORUM_IMAGE: ghcr.io/${{ github.repository }}-forum
+          CREDENTIALD_IMAGE: ghcr.io/${{ github.repository }}-credentiald
           CANDIDATE_TAG: ${{ needs.check-changes.outputs.candidate_tag }}
         run: |
           set -euo pipefail
@@ -239,9 +309,11 @@ jobs:
 
           MONIKA_DIGEST=$(manifest_digest "${MONIKA_IMAGE}:${CANDIDATE_TAG}")
           FORUM_DIGEST=$(manifest_digest "${FORUM_IMAGE}:${CANDIDATE_TAG}")
+          CREDENTIALD_DIGEST=$(manifest_digest "${CREDENTIALD_IMAGE}:${CANDIDATE_TAG}")
 
           docker buildx imagetools inspect "${MONIKA_IMAGE}@${MONIKA_DIGEST}" >/dev/null
           docker buildx imagetools inspect "${FORUM_IMAGE}@${FORUM_DIGEST}" >/dev/null
+          docker buildx imagetools inspect "${CREDENTIALD_IMAGE}@${CREDENTIALD_DIGEST}" >/dev/null
 
           docker buildx imagetools create \
             -t "${MONIKA_IMAGE}:nightly" \
@@ -249,13 +321,18 @@ jobs:
           docker buildx imagetools create \
             -t "${FORUM_IMAGE}:nightly" \
             "${FORUM_IMAGE}@${FORUM_DIGEST}"
+          docker buildx imagetools create \
+            -t "${CREDENTIALD_IMAGE}:nightly" \
+            "${CREDENTIALD_IMAGE}@${CREDENTIALD_DIGEST}"
 
           [ "$(manifest_digest "${MONIKA_IMAGE}:nightly")" = "$MONIKA_DIGEST" ]
           [ "$(manifest_digest "${FORUM_IMAGE}:nightly")" = "$FORUM_DIGEST" ]
+          [ "$(manifest_digest "${CREDENTIALD_IMAGE}:nightly")" = "$CREDENTIALD_DIGEST" ]
 
           {
             echo "monika_digest=${MONIKA_DIGEST}"
             echo "forum_digest=${FORUM_DIGEST}"
+            echo "credentiald_digest=${CREDENTIALD_DIGEST}"
           } >> "$GITHUB_OUTPUT"
 
       - name: Delete previous nightly release
@@ -272,13 +349,15 @@ jobs:
           CANDIDATE_TAG: ${{ needs.check-changes.outputs.candidate_tag }}
           MONIKA_DIGEST: ${{ steps.manifests.outputs.monika_digest }}
           FORUM_DIGEST: ${{ steps.manifests.outputs.forum_digest }}
+          CREDENTIALD_DIGEST: ${{ steps.manifests.outputs.credentiald_digest }}
         run: |
           jq -n \
             --arg commit "$FULL_SHA" \
             --arg candidateTag "$CANDIDATE_TAG" \
             --arg monikaDigest "$MONIKA_DIGEST" \
             --arg forumDigest "$FORUM_DIGEST" \
-            '{commit: $commit, candidateTag: $candidateTag, monikaDigest: $monikaDigest, forumDigest: $forumDigest}' \
+            --arg credentialdDigest "$CREDENTIALD_DIGEST" \
+            '{commit: $commit, candidateTag: $candidateTag, monikaDigest: $monikaDigest, forumDigest: $forumDigest, credentialdDigest: $credentialdDigest}' \
             > candidate-manifests.json
 
           cat > release-notes.md <<NOTES
@@ -291,12 +370,14 @@ jobs:
           \`\`\`bash
           docker pull ghcr.io/${{ github.repository }}:nightly
           docker pull ghcr.io/${{ github.repository }}-forum:nightly
+          docker pull ghcr.io/${{ github.repository }}-credentiald:nightly
           \`\`\`
 
           Immutable candidate images are tagged \`${CANDIDATE_TAG}\`:
 
           - Monika: \`${MONIKA_DIGEST}\`
           - Forum: \`${FORUM_DIGEST}\`
+          - Credentiald: \`${CREDENTIALD_DIGEST}\`
 
           Stable promotion begins only after these coordinated manifests remain
           current for seven days.

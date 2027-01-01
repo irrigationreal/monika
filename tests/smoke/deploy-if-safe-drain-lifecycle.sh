@@ -60,12 +60,21 @@ if [ "${1:-}" = "compose" ]; then
         case "${3:-}" in
           monika) echo cid-monika ;;
           forum) echo cid-forum ;;
+          credentiald) echo cid-credentiald ;;
         esac
       fi
       exit 0
       ;;
+    exec)
+      test "$3" = credentiald
+      echo "credential-${@: -2:1}" >> "$CALL_LOG"
+      exit 0 ;;
     up)
       echo up >> "$CALL_LOG"
+      if [[ "$*" == *credentiald ]]; then
+        test -f "$DRAIN_MARKER"
+        test -f "$FORUM_ADMISSION_MARKER"
+      fi
       if [ "${LEGACY_FORUM:-0}" != "1" ] && printf '%s\n' "$*" | grep -Eqw 'monika|forum'; then
         # Admission is process-local: it must exist at the instant Compose
         # begins, and a forum replacement then clears the old process marker.
@@ -85,6 +94,7 @@ fi
 if [ "${1:-}" = "inspect" ]; then
   case "${4:-}" in
     cid-monika) echo "$MONIKA_CURRENT_ID" ;;
+    cid-credentiald) echo old-credentials ;;
     cid-forum) echo "$FORUM_CURRENT_ID" ;;
     *) exit 1 ;;
   esac
@@ -93,6 +103,7 @@ fi
 if [ "${1:-}" = "image" ] && [ "${2:-}" = "inspect" ]; then
   case "${5:-}" in
     "$MONIKA_IMAGE") echo "$MONIKA_TARGET_ID" ;;
+    credentiald:test) echo new-credentials ;;
     "$MONIKA_FORUM_IMAGE") echo "$FORUM_TARGET_ID" ;;
     *) exit 1 ;;
   esac
@@ -223,6 +234,18 @@ SH
   "$deploy_root/deploy-if-safe" >"/tmp/deploy-if-safe-$name.out" 2>"/tmp/deploy-if-safe-$name.err"
   status=$?
   set -e
+
+  if [ "$name" = credentiald-only ]; then
+    test "$status" = 0
+    test "$(grep -c '^credential-drain$' "$log")" = 2
+    test "$(grep -c '^credential-resume$' "$log")" = 1
+    test "$(grep -c '^up$' "$log")" = 1
+    grep -q 'up -d --no-deps --wait --wait-timeout 90 credentiald$' "$log"
+    grep -q '^cancel$' "$log"
+    test ! -e "$tmp/forum-admission"
+    rm -rf "$tmp"
+    return 0
+  fi
 
   if [ "$forum_wait_timeout_ms" -le 0 ]; then
     if [ "$status" -eq 0 ] || grep -q '^forum-acquire$' "$log"; then
@@ -467,6 +490,7 @@ SH
   rm -rf "$tmp"
 }
 
+MONIKA_DEPLOY_CREDENTIALD=1 MONIKA_CREDENTIALD_IMAGE=credentiald:test run_case credentiald-only same same same same 0
 run_case forum-only same same old-forum new-forum 1
 run_case monika-update old-monika new-monika same same 1
 run_case joint-update old-monika new-monika old-forum new-forum 1

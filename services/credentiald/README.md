@@ -1,0 +1,135 @@
+# credentiald
+
+The standalone service implements the Forum secret management protocol. The
+Forum retains ownership and metadata in its own database. This is a custody
+backend, not an API for reading plaintext. Agent connections use a separate namespace and operations token. See the
+[Stanza cutover](../../docs/credential-cutover.md) before changing deployments.
+
+## Disposable tests
+
+From the checkout root with Node 26 and Docker:
+
+```sh
+node --test services/credentiald/*.test.mjs
+docker build -f services/credentiald/Containerfile -t credentiald:test services/credentiald
+tests/smoke/credentiald.sh credentiald:test
+```
+
+## Storage and management contract
+
+The container runs as `node`. Supply a private writable `/data` directory and
+read-only `/keys/root` (base64 of 32 random bytes) and `/keys/management`
+(independent high-entropy service token, at least 32 characters). Keep these
+outside all agent-visible paths, including aliases via workspace mounts. Never
+commit them. The root is not a Forum or Pi credential. Back up its recovery
+copy separately. Do not regenerate it on restart.
+
+Commands are arguments to the entrypoint:
+
+- `init` creates a fresh SQLite schema and encrypted key check; never run this
+  to repair a missing volume. Normal startup refuses an absent database.
+- `import` reads `/legacy/secrets.json` and `/legacy/key` (the old base64
+  encryption key, not a dotenv file) from read-only mounts. Use stopped writers
+  and an empty initialized destination. Records retain IDs, expiration and
+  disabled state. The transaction rolls back on any invalid record and refuses
+  a second import after commit. Remove the legacy mounts before serving.
+- `verify` checks database integrity and authenticates every record, including
+  disabled or expired entries. A restore drill needs the matching Forum metadata
+  snapshot too. Verification does not contact any provider.
+- `serve` (default) listens on port 7730; use only a private network. Health is
+  `GET /healthz`. Management uses bearer authentication; no plaintext GET.
+
+For a disposable Forum set `MONIKA_CREDENTIALD_BASE_URL=http://credentiald:7730`
+and `MONIKA_CREDENTIALD_MANAGEMENT_TOKEN` in **Forum only**. Configure neither
+for the existing agentd backend. A partial configuration stops startup and
+transport errors never trigger a second write to agentd. Never roll back by
+simply unsetting both options after new writes: the old database is stale.
+
+`compose.credentiald.yaml` is a second Compose file for a disposable stack.
+Set `MONIKA_CREDENTIALD_HOME` to an absolute isolated directory containing
+`data/` (writable by container UID 1000 by default; override MONIKA_CREDENTIALD_UID and MONIKA_CREDENTIALD_GID for private host storage), `keys/` as above, and a `forum.env`
+containing only `MONIKA_CREDENTIALD_MANAGEMENT_TOKEN` matching `keys/management`.
+The overlay adds an internal custody network shared with Forum only; the
+base deployment does not opt in. The deployment script includes the overlay
+when `MONIKA_DEPLOY_CREDENTIALD=1`. **External data is not covered by the
+existing checkout-only backup.** Do not use this layout for production until
+capture, coordinated restore and host-side recovery have been rehearsed.
+
+### Stanza rehearsal
+
+`scripts/prepare-credentiald SNAPSHOT NEW_DIRECTORY LOCAL_IMAGE` expects only
+an offline Forum `data.db` plus its matching WAL/SHM, and, if legacy records
+exist, `secrets.json` and `key` as described above. Never use the live database.
+The tool builds a private sibling directory, checks records against Forum IDs,
+owner references, names, tags, expiry and disabled state, and publishes only a
+new directory. It neither updates Compose nor starts a service. Preserve the
+original snapshot and remove transient copies from private staging after use.
+
+The Stanza layout is different from the external development path:
+`runtime/credentiald` travels with the checkout recovery unit. When its
+`enabled` marker exists, `deploy-if-safe` loads `compose.credentiald-stanza.yaml`
+then `compose.credentiald.yaml`. Do not use plain Compose commands that omit
+these overlays after migration. The Stanza overlay assumes the only workspace
+alias is `/workspace/monika/runtime`, masks it in both clients and disables
+legacy agentd custody. Check for other mounts, alternate paths and stale
+legacy key material before any production activation. The overlay is not a
+sandbox against a host administrator. Install the host backup integration and
+verify an isolated restore before rollout. Do not activate through the base Compose file alone.
+
+## Agent operations
+
+Stanza's overlay binds only `keys/operations` to the runtime, not the root or
+management credential. Socket access is private to the Compose networks.
+The runtime has standing authority over all enrolled connections. No per-user
+or per-session isolation is implied; do not enable this for untrusted workloads.
+Ordinary Forum secrets are not readable by these tools. Agent connection
+history records requests, not proof of provider success. Revoke at the provider
+as well; in-flight requests and issued certificates may outlive local removal.
+
+The browser-admin panel supports one account per provider, one signing key and
+one SSH CA. Use a minimally scoped token and actual account login. GitHub uses
+`github.com`; Forgejo defaults to `git.irrigate.cc` (set `CREDENTIALD_FORGEJO_HOST`
+on both clients and broker for another deployment). Import only an armored,
+unattended signing **subkey** export with its full fingerprint, never a primary
+secret key. SSH accepts a dedicated OpenSSH user CA, not a login key. Only hosts
+already configured to trust that CA and principal can use these certificates.
+
+Use `monika-access` from the trusted runtime shell, not the relocated host:
+
+```sh
+monika-access list
+printf '%s\n' 'Commit message' | monika-access commit
+monika-access push topic
+monika-access fetch main
+printf '%s\n' '{"action":"prs"}' | monika-access forge
+printf '%s\n' '{"kind":"github","repo":"owner/project","action":"pr","number":42}' | monika-access forge
+monika-access ssh user@trusted-host
+```
+
+`commit` signs a staged SHA-1 commit with the configured Monika identity.
+`push` publishes HEAD without force and `fetch` updates an origin tracking ref;
+these commands use an ephemeral loopback Git smart HTTP bridge, never an
+upstream token in the checkout. No LFS or submodule credential support. Forge
+actions are `repo`, `prs`, `issues`, `pr`, `create` (title/head/base/body),
+`edit`, `comment`, `checks` (full SHA in `sha`) and `merge` (number and expected
+`sha`, squash). Check provider results and repository rules. Do not retry an
+ambiguous mutation without reconciling it. `ssh` uses strict known hosts and a
+five-minute certificate, not agent forwarding. The existing Pi relocation
+transport does not automatically adopt this CA.
+
+For a trusted remote working tree use explicit SSH target and absolute path
+with an independently reviewed parent and staged tree (`git rev-parse HEAD`,
+`git write-tree`). No permanent credential or helper is copied to that host:
+
+```sh
+printf '%s\n' 'Commit message' | monika-access remote host /repo commit "$parent" "$tree"
+monika-access remote host /repo push "$new_head" git@github.com:owner/project.git
+monika-access remote host /repo fetch "$new_head" git@github.com:owner/project.git
+```
+
+Remote commit uses Git plumbing with a compare-and-swap branch update. Use only
+for an ordinary single-parent commit, not merges, rebases or projects requiring
+local commit hooks. Remote transfer uses a temporary bare repository in the
+runtime and the checked-out branch. It needs disk space for history and existing
+SSH access with verified host keys. These are CLI operations, not Pi SDK tools;
+locked workers must not change execution targets.

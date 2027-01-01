@@ -214,6 +214,7 @@ RUN node -e "\
 VOLUME /data
 
 COPY bin/ /app/bin/
+RUN chmod +x /app/bin/monika-access.mjs && ln -s /app/bin/monika-access.mjs /usr/local/bin/monika-access
 COPY scripts/runtime-supervision.sh /app/bin/runtime-supervision.sh
 RUN chmod +x /app/bin/agent-runner.mjs /app/bin/runtime-supervision.sh
 

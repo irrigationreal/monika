@@ -18,6 +18,10 @@ make_fixtures() {
     ghcr.io/irrigationreal/monika \
     "$MONIKA_DIGEST" \
     "$FORUM_DIGEST"
+  if [ "$asset_mode" = triple ]; then
+    "$ROOT_DIR/scripts/write-stable-manifest" "$directory/asset.json" 2026.01.02 \
+      "$target_commit" ghcr.io/irrigationreal/monika "$MONIKA_DIGEST" "$FORUM_DIGEST" "sha256:$(printf '3%.0s' {1..64})"
+  fi
   python3 - "$directory/latest.json" "$directory/asset.json" "$latest_mode" "$asset_mode" \
     "$target_commit" "$asset_url" <<'PY'
 import json
@@ -49,6 +53,11 @@ canonical_asset = {
         },
     },
 }
+if asset_mode == "triple":
+    canonical_asset["deploymentContractVersion"] = 2
+    canonical_asset["images"]["credentiald"] = {
+        "repository": "ghcr.io/irrigationreal/monika-credentiald", "manifestDigest": "sha256:" + "3" * 64,
+    }
 if asset != canonical_asset:
     raise SystemExit("write-stable-manifest output drifted from the independently pinned v1 contract")
 if latest_mode == "malformed":
@@ -112,10 +121,11 @@ if [ "${1:-}" = compose ]; then
       ;;
     ps)
       if [ "${2:-}" = -q ] && [ "${FRESH_INSTALL:-0}" != 1 ]; then
-        case "${3:-}" in monika) echo cid-monika ;; forum) echo cid-forum ;; esac
+        case "${3:-}" in monika) echo cid-monika ;; forum) echo cid-forum ;; credentiald) echo cid-credentiald ;; esac
       fi
       exit 0
       ;;
+    exec) [[ $3 == credentiald ]] || exit 1; exit 0 ;;
     up) exit 0 ;;
   esac
 fi
@@ -270,6 +280,11 @@ if [ "$backup_status" -ne 75 ] || grep -q 'unsupported MONIKA_RELEASE_CHANNEL\|m
   cat "$CASE_TMP/backup-stdout" "$CASE_TMP/backup-stderr" >&2
   exit 1
 fi
+
+run_case stable-triple 0 valid triple "$HEAD_SHA" "$HEAD_SHA" same same 0 MONIKA_RELEASE_CHANNEL=stable MONIKA_DEPLOY_CREDENTIALD=1
+grep -Fq 'pull monika forum credentiald' "$LAST_LOG"
+grep -Fq "monika-credentiald@sha256:$(printf '3%.0s' {1..64})" "$LAST_LOG"
+run_case stable-triple-legacy 75 valid valid "$HEAD_SHA" "$HEAD_SHA" same same 0 MONIKA_RELEASE_CHANNEL=stable MONIKA_DEPLOY_CREDENTIALD=1
 
 # The stable happy path is exact-digest pinned, bounded, revision-checked, and a no-op when current.
 run_case stable-no-op 0 valid valid "$HEAD_SHA" "$HEAD_SHA" same same 0 \
