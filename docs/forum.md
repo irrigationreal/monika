@@ -51,7 +51,9 @@ the canonical session.
 
 ## Secret management
 
-The forum owns secret metadata and browser ownership checks; agentd owns encrypted custody by default. With [credentiald](../services/credentiald/README.md), the Forum backend selects its dedicated management endpoint at boot, never on a per-request fallback. Browser-session administrators manage separate agent connections under `/api/admin/agent-connections`; personal records are not automatically available to the runtime. Secret list/detail/admin responses are metadata-only and values are never persisted in forum SQLite. Agentd's internal broker uses the existing ECHS bearer token plus `MONIKA_AGENTD_SECRET_KEY` and exposes no plaintext HTTP response endpoint. Grant attachment to post-dispatch operations is a follow-up because v1 has no existing hook point.
+The forum owns secret metadata and browser ownership checks; agentd owns encrypted custody by default. With [credentiald](../services/credentiald/README.md), the Forum backend selects its dedicated management endpoint at boot, never on a per-request fallback. Both **Admin → Secrets** (`/admin?section=secrets`) and `/admin/secrets` render the same two panels. Only browser-session administrators can manage agent connections via `/api/admin/agent-connections`. The personal `/secrets` route never loads agent connections. Personal records do not grant runtime access.
+
+Secret list/detail/admin responses are metadata-only and values are never persisted in forum SQLite. Agentd's internal broker uses the existing ECHS bearer token plus `MONIKA_AGENTD_SECRET_KEY` and exposes no plaintext HTTP response endpoint. Grant attachment to post-dispatch operations is a follow-up because v1 has no existing hook point.
 
 ## Component documentation
 

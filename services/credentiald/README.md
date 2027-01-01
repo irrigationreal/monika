@@ -96,8 +96,15 @@ Ordinary Forum secrets are not readable by these tools. Agent connection
 history records requests, not proof of provider success. Revoke at the provider
 as well; in-flight requests and issued certificates may outlive local removal.
 
-The browser-admin panel supports one account per provider, one signing key and
-one SSH CA. Use a minimally scoped token and actual account login. GitHub uses
+In a browser admin session, open **Admin → Secrets** (`/admin?section=secrets` or
+`/admin/secrets`). Under **Agent connections**, select **Connect** for an empty
+slot or **Replace** to overwrite it. Personal secrets below are not connections.
+One account per provider, one signing subkey and one SSH CA are supported.
+Private key files must be unencrypted and no larger than 128 KiB. **Remove**
+only disconnects the runtime. **Recent requests** shows up to 50 entries in
+local time; verify access with an appropriate operation after saving.
+
+Use a minimally scoped token and actual account login. GitHub uses
 `github.com`; Forgejo defaults to `git.irrigate.cc` (set `CREDENTIALD_FORGEJO_HOST`
 on both clients and broker for another deployment). Import only an armored,
 unattended signing **subkey** export with its full fingerprint, never a primary
