@@ -679,6 +679,12 @@ const operatorRoot = fs.statSync(process.env.PI_SUBAGENT_OPERATOR_ROOT);
 if (!operatorRoot.isDirectory() || (operatorRoot.mode & 0o777) !== 0o700) throw new Error('Dedicated subagent operator root is missing or not private');
 const runtime = JSON.parse(fs.readFileSync('/run/monika-runtime-instance.json', 'utf8'));
 if (runtime.version !== 1 || typeof runtime.id !== 'string' || !Number.isFinite(runtime.createdAt)) throw new Error('Container runtime instance identity is invalid');
+for (const file of ['src/extension/tool-description.ts', 'src/extension/tool-activation.ts', 'skills/pi-subagents/SKILL.md']) {
+  const guidance = fs.readFileSync('/opt/pi-subagents/' + file, 'utf8');
+  if (!guidance.includes('Delegate proactively at your discretion when beneficial to the task. Always respect explicit user or project restrictions on delegation.')) {
+    throw new Error('Missing discretionary delegation or opt-out guidance in ' + file);
+  }
+}
 const asyncSource = fs.readFileSync('/opt/pi-subagents/src/runs/background/async-execution.ts', 'utf8');
 const runnerSource = fs.readFileSync('/opt/pi-subagents/src/runs/background/subagent-runner.ts', 'utf8');
 const watcherSource = fs.readFileSync('/opt/pi-subagents/src/runs/background/result-watcher.ts', 'utf8');

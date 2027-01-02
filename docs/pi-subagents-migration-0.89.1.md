@@ -5,6 +5,11 @@ upstream object and a self-contained Monika patch. The prior 0.37.2 patch remain
 in Git for rollback. Applying the new image to an existing deployment still
 requires a deliberate checkout fast-forward and quiescence-gated replacement.
 
+After activation, Monika also adapted the tool description, activation loader,
+bundled skill, guides and corresponding tests to preserve [discretionary
+delegation and explicit opt-outs](subagents.md#discretionary-delegation).
+Carry this downstream policy forward separately from the migration inventory.
+
 ## Candidate preparation
 
 The exact upstream source is pinned to tag `v0.89.1`, commit

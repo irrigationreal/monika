@@ -15,6 +15,24 @@ The 0.89.1 migration inventory and validation matrix are documented in
 SSH transport details live in [`config/extensions/SSH.md`](../config/extensions/SSH.md),
 and deployment repair procedures live in [`redeployment.md`](redeployment.md).
 
+## Discretionary delegation
+
+Monika may initiate useful work such as independent review or a bounded fix
+without a separate request. Delegation is optional. Explicit user and project
+restrictions take precedence: “do this yourself” means no children for that
+request, including reviewers. The parent remains responsible for acceptance.
+
+This deliberately differs from upstream 0.89.1's request-only guidance. Patch
+that guidance at its source rather than adding a competing instruction to
+`config/extensions/subagent-guidance.js`, which covers role selection and
+execution. This is model guidance, not a runtime enforcement mechanism. It
+changes no tool access, child permissions, isolation or approval requirements.
+
+On upgrades, check the active tool (including custom descriptions), lazy
+activation loader, skill and reference guides together. Preserve both discretion
+and opt-outs in all modes. The installer runs the patched guidance and activation
+tests; the runtime smoke test checks the installed policy independently.
+
 ## Roles and identity boundary
 
 Configured profiles include scouts, researchers, context builders, planners,

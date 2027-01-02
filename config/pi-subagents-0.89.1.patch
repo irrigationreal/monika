@@ -4257,3 +4257,270 @@ index c18e86b..4927fac 100644
  	});
  
  	it("replaces script guidance with chain/tasks guidance", () => {
+diff --git a/README.md b/README.md
+index 24134195..afb44ad0 100644
+--- a/README.md
++++ b/README.md
+@@ -44,7 +44,7 @@ Pi is the parent session. A subagent is a focused child Pi session with its own
+ 
+ When you ask for a subagent, Pi starts the child, gives it the task, and brings the result back. Foreground children run as sessions inside the parent Pi process and stream in the conversation. Background children run as sessions inside a detached runner process that keeps working and can be checked later.
+ 
+-Installing the extension does not start an automatic reviewer in the background. When the session's model can take a new tool mid-conversation, fresh parent sessions initially expose the small `subagents_enable` loader instead of the full `subagent` schema. When your request or applicable instructions authorize delegation, Pi can call the loader itself; the unchanged `subagent` tool is available on the next model request. With other models, fresh sessions start with `subagent` active, because adding a tool later would make the provider miss its prompt cache. The [`toolActivation`](docs/configuration.md#toolactivation) setting changes this. Complexity alone does not authorize delegation. `bg_wait` and supervisor replies remain available without activation.
++Installing the extension does not start an automatic reviewer in the background. When the session's model can take a new tool mid-conversation, fresh parent sessions initially expose the small `subagents_enable` loader instead of the full `subagent` schema. Pi can call the loader proactively when delegation helps, subject to user and project restrictions; the unchanged `subagent` tool is available on the next model request. With other models, fresh sessions start with `subagent` active, because adding a tool later would make the provider miss its prompt cache. The [`toolActivation`](docs/configuration.md#toolactivation) setting changes this. `bg_wait` and supervisor replies remain available without activation.
+ 
+ If you want every implementation reviewed, say so in your prompt or project instructions:
+ 
+diff --git a/docs/agents.md b/docs/agents.md
+index ec83220d..6e4cf95a 100644
+--- a/docs/agents.md
++++ b/docs/agents.md
+@@ -675,7 +675,7 @@ Agent-local `skillPath` candidates never enter Pi's parent/global skills catalog
+ 
+ ## The bundled pi-subagents skill
+ 
+-The package bundles a `pi-subagents` skill that is automatically available to the parent agent when the extension is installed. Availability is not automatic routing or permission to delegate: the parent works directly unless the operator requests delegation in the current request or through applicable user/project instructions. Once authorized, use the smallest bounded child or workflow whose evidence, independent review, specialization, parallelism, or isolation benefit earns its overhead. It is for the orchestrating parent only: fresh child subagents never receive it, and a child's own context is filtered to strip parent-only orchestration instructions. A forked child is the exception: it keeps the history, system prompt, and tool declarations it inherited as the parent sent them, so it sees this skill in the parent's skills list and the parent's subagent catalog. It receives its own instructions, including its subagent boundary, in its task message, and its first request reuses the parent's prompt cache (see [fork context details](tool-reference.md#fork-context-details)).
++The package bundles a `pi-subagents` skill that is automatically available to the parent agent when the extension is installed. Delegate proactively at your discretion when beneficial to the task. Always respect explicit user or project restrictions on delegation. Use the smallest bounded child or workflow whose evidence, independent review, specialization, parallelism, or isolation benefit earns its overhead. It is for the orchestrating parent only: fresh child subagents never receive it, and a child's own context is filtered to strip parent-only orchestration instructions. A forked child is the exception: it keeps the history, system prompt, and tool declarations it inherited as the parent sent them, so it sees this skill in the parent's skills list and the parent's subagent catalog. It receives its own instructions, including its subagent boundary, in its task message, and its first request reuses the parent's prompt cache (see [fork context details](tool-reference.md#fork-context-details)).
+ 
+ What it covers:
+ 
+diff --git a/docs/configuration.md b/docs/configuration.md
+index b42c3f16..88cd65eb 100644
+--- a/docs/configuration.md
++++ b/docs/configuration.md
+@@ -114,7 +114,7 @@ The choice is made only for a session with no messages, using the model selected
+ { "toolDescriptionMode": "compact" }
+ ```
+ 
+-Controls the parent-facing `subagent` tool description registered at startup. The default registers the short execution/safety description, which states the delegation authorization rule, plus a one-line `promptSnippet`. Explicit `"compact"` uses the same description without the snippet; `"full"` adds workflow and management detail, also without the snippet. All modes retain the same flat parameter schema. Extended examples and recipes are available on demand through `action:"guide"` and the bundled pi-subagents skill; full mode is not an exhaustive manual. Count the default snippet as well as the tool definition when comparing prompt footprints.
++Controls the parent-facing `subagent` tool description registered at startup. The default registers the short execution/safety description, which states the policy of discretionary delegation subject to user and project restrictions, plus a one-line `promptSnippet`. Explicit `"compact"` uses the same description without the snippet; `"full"` adds workflow and management detail, also without the snippet. All modes retain the same flat parameter schema. Extended examples and recipes are available on demand through `action:"guide"` and the bundled pi-subagents skill; full mode is not an exhaustive manual. Count the default snippet as well as the tool definition when comparing prompt footprints.
+ 
+ `custom` reads `subagent-tool-description.md` from the project config directory, then from `~/.pi/agent/subagent-tool-description.md`. Missing, empty, unreadable, or oversized custom files fall back to the full description. Custom templates may use `{{fullDescription}}`, `{{compactDescription}}`, `{{safetyGuidance}}`, `{{agentDir}}`, and `{{projectConfigDir}}`; the two description placeholders leave out features turned off with [`disabledFeatures`](#disabledfeatures), and the safety guidance is always present so custom prose cannot remove the runtime guardrails. Restart Pi after changing the mode or custom file. The change applies to new sessions; a resumed session keeps the tool definition and prompt text it already declared, so its prompt cache stays valid. To apply it to resumed sessions too, set [`pinToolDeclarations`](#pintooldeclarations) to `false`.
+ 
+diff --git a/docs/tool-reference.md b/docs/tool-reference.md
+index 6b926637..28b2b47e 100644
+--- a/docs/tool-reference.md
++++ b/docs/tool-reference.md
+@@ -2,7 +2,7 @@
+ 
+ Parameters and actions for the `subagent` tool. These are what the LLM passes when it calls the tool; most users ask naturally or use slash commands instead.
+ 
+-In a fresh parent session, `subagents_enable({})` makes the full `subagent` tool available on the immediately following model request without launching work. Pi may call it when delegation is authorized by the current request or applicable instructions, or to manage existing runs. Direct execution remains the default; task complexity does not grant delegation authority. The public `subagent` name and parameters are unchanged after activation.
++In a fresh parent session, `subagents_enable({})` makes the full `subagent` tool available on the immediately following model request without launching work. Pi may call it proactively when delegation helps or to manage existing runs. Explicit user and project restrictions on delegation take precedence. The public `subagent` name and parameters are unchanged after activation.
+ 
+ Call `{ action: "guide", options: { topic: "tool-reference" } }` for this reference or `options: { topic: "workflows" }` for [workflow recipes](workflows.md). Use `topic: "agents"` for authoring, `topic: "missions"` for missions/schedules, and `topic: "watchdog"` for watchdog controls, always inside `options`. Guide reads do not change the schema or grant authority.
+ 
+diff --git a/skills/pi-subagents/SKILL.md b/skills/pi-subagents/SKILL.md
+index d4a8d318..aefa097c 100644
+--- a/skills/pi-subagents/SKILL.md
++++ b/skills/pi-subagents/SKILL.md
+@@ -1,19 +1,16 @@
+ ---
+ name: pi-subagents
+ description: |
+-  Delegate work to Pi subagents after the operator asks for it: one child,
++  Delegate work to Pi subagents when beneficial, respecting user and project restrictions: one child,
+   parallel or scripted workflows, async runs, resume/steer/stop, review fanout,
+   and multi-lane or worktree orchestration.
+ ---
+ 
+ # Pi Subagents
+ 
+-The parent works directly by default. Invoke subagents only when the operator
+-requested delegation in the current request or through applicable user/project
+-instructions. Task size, complexity, risk, tool-call count, recipe fit, or an
+-available specialist does not independently authorize delegation.
++Delegate proactively at your discretion when beneficial to the task. Always respect explicit user or project restrictions on delegation.
+ 
+-Once authorized, choose the smallest bounded shape that earns its token and
++Choose the smallest bounded shape that earns its token and
+ elapsed-time overhead through evidence, independent review, specialization,
+ useful parallelism, or isolation. A single child is valid. The parent keeps
+ intent, routing, decisions, final acceptance, and publication authority, and
+diff --git a/skills/pi-subagents/references/orchestration.md b/skills/pi-subagents/references/orchestration.md
+index b2239d9d..c90fa355 100644
+--- a/skills/pi-subagents/references/orchestration.md
++++ b/skills/pi-subagents/references/orchestration.md
+@@ -2,13 +2,14 @@
+ 
+ Use this when several tasks need coordinated children, worktrees, or
+ repositories, or when a change goes through write, review, and fix rounds.
+-Create lanes only after delegation is operator-authorized and each lane
++Delegate proactively at your discretion when beneficial to the task. Always respect explicit user or project restrictions on delegation.
++Create lanes only when each lane
+ materially improves evidence, independent review, specialization, useful
+ parallelism, or isolated execution. Keep dependent work serial.
+ 
+ ## Recipes
+ 
+-Recipes select a shape; they do not authorize delegation. Pick the smallest:
++Pick the smallest suitable shape:
+ 
+ - **Recon then implement:** one focused `scout`, then one `worker` that gets its findings.
+ - **Implementation:** settle scope and acceptance first, then use a scout, writer, or fresh reviewer only where that stage earns its overhead. Split large work into serial milestones, not a writer swarm.
+diff --git a/skills/pi-subagents/references/prompting-and-roles.md b/skills/pi-subagents/references/prompting-and-roles.md
+index c1fb5032..8f93b2cc 100644
+--- a/skills/pi-subagents/references/prompting-and-roles.md
++++ b/skills/pi-subagents/references/prompting-and-roles.md
+@@ -1,8 +1,6 @@
+ # Prompting and Roles
+ 
+-All launch guidance below assumes delegation was requested by the operator in
+-the current request or applicable user/project instructions. Complexity and
+-workflow fit choose a shape after that; they do not authorize a launch.
++Delegate proactively at your discretion when beneficial to the task. Always respect explicit user or project restrictions on delegation.
+ 
+ ## Roles
+ 
+diff --git a/src/extension/tool-activation.ts b/src/extension/tool-activation.ts
+index d67b750d..f5e3c189 100644
+--- a/src/extension/tool-activation.ts
++++ b/src/extension/tool-activation.ts
+@@ -167,8 +167,8 @@ export function registerSubagentToolActivation(
+ 		name: LOADER_NAME,
+ 		...MODEL_ONLY_TOOL,
+ 		label: "Enable Subagents",
+-		description: "Enable pi-subagents delegation and management tools without launching work. Call when delegation is authorized by the current request or applicable user/project instructions, or when managing existing runs. Direct execution is the default; complexity alone never authorizes delegation. Full tools are available on the next model request.",
+-		promptSnippet: "pi-subagents is installed. For authorized specialist, independent-review, or parallel work, call subagents_enable, then subagent. Authorization must come from the current request or applicable instructions; complexity alone is not authorization.",
++		description: "Enable pi-subagents delegation and management tools without launching work. Enable for useful delegation or managing existing runs. Delegate proactively at your discretion when beneficial to the task. Always respect explicit user or project restrictions on delegation. Full tools are available on the next model request.",
++		promptSnippet: "pi-subagents is installed. For specialist, independent-review, or parallel work, call subagents_enable, then subagent. Delegate proactively at your discretion when beneficial to the task. Always respect explicit user or project restrictions on delegation.",
+ 		parameters,
+ 		async execute() {
+ 			if (!pi.getAllTools().some((tool) => tool.name === SUBAGENT_NAME)) return {
+diff --git a/src/extension/tool-description.ts b/src/extension/tool-description.ts
+index b0d20d49..da4ba8ea 100644
+--- a/src/extension/tool-description.ts
++++ b/src/extension/tool-description.ts
+@@ -16,7 +16,7 @@ function featureText(disabled: DisabledFeatureSurface): FeatureText {
+ 
+ // Part of every built-in description and appended to custom ones, so it is sent on every request.
+ export const SUBAGENT_SAFETY_GUIDANCE = `SAFETY-CRITICAL SUBAGENT GUIDANCE:
+-- Delegate only when the operator asked, directly or through applicable user/project instructions; size, complexity or risk alone is not authorization.
++- Delegate proactively at your discretion when beneficial to the task. Always respect explicit user or project restrictions on delegation.
+ - Native async completion wakes this session: return control; do not sleep, poll or call bg_wait for it.
+ - One writer per cwd/worktree; isolate concurrent writers.
+ - After a launch or runtime failure, stop and report it; never silently switch to interactive_shell, pi -ne or another CLI.`;
+@@ -87,7 +87,7 @@ export interface ToolDescriptionOptions {
+ 	disabledFeatures?: DisabledFeatureSurface;
+ }
+ 
+-// No promptGuidelines: the description carries the authorization rule, so it is stated once.
++// No promptGuidelines: the description carries the delegation policy, so it is stated once.
+ export function buildSubagentToolPromptMetadata(config: Pick<ExtensionConfig, "toolDescriptionMode"> = {}, disabledFeatures?: DisabledFeatureSurface): { promptSnippet?: string } {
+ 	if (config.toolDescriptionMode !== undefined) return {};
+ 	return { promptSnippet: disabledFeatures?.features.has("workflow-scripts") ? STRUCTURED_SUBAGENT_TOOL_PROMPT_SNIPPET : SUBAGENT_TOOL_PROMPT_SNIPPET };
+diff --git a/test/smoke/tool-activation.test.ts b/test/smoke/tool-activation.test.ts
+index 8b249d34..2beca4dc 100644
+--- a/test/smoke/tool-activation.test.ts
++++ b/test/smoke/tool-activation.test.ts
+@@ -83,7 +83,7 @@ test("native Pi exposes the full subagent schema on the request immediately afte
+ 			const tools = getCurrentTools(context.messages);
+ 			const systemPrompt = getCurrentSystemPrompt(context.messages);
+ 			assert.match(systemPrompt, /pi-subagents is installed/i);
+-			assert.match(systemPrompt, /complexity alone is not authorization/i);
++			assert.match(systemPrompt, /Delegate proactively.*respect explicit user or project restrictions/i);
+ 			captured.push(serializedCharacters(tools));
+ 			sizes.push(perToolSizes(tools));
+ 			const loader = tools.find((tool) => tool.name === "subagents_enable");
+diff --git a/test/unit/pi-subagents-policy-guidance.test.ts b/test/unit/pi-subagents-policy-guidance.test.ts
+index 88e6d59f..ec8862b6 100644
+--- a/test/unit/pi-subagents-policy-guidance.test.ts
++++ b/test/unit/pi-subagents-policy-guidance.test.ts
+@@ -6,19 +6,17 @@ import { describe, it } from "node:test";
+ const readProjectFile = (file: string): string => readFileSync(join(process.cwd(), file), "utf-8");
+ 
+ describe("pi-subagents delegation policy guidance", () => {
+-	it("keeps delegation operator-authorized and cost-bounded", () => {
++	it("keeps delegation discretionary and cost-bounded", () => {
+ 		const skill = readProjectFile("skills/pi-subagents/SKILL.md");
+ 		const prompting = readProjectFile("skills/pi-subagents/references/prompting-and-roles.md");
+ 		const orchestration = readProjectFile("skills/pi-subagents/references/orchestration.md");
+ 		const guidance = [skill, prompting, orchestration].join("\n");
+ 
+-		assert.match(skill, /parent works directly by default/i);
+-		assert.match(skill, /only when the operator\s+requested delegation in the current request.*applicable user\/project\s+instructions/is);
+-		assert.match(skill, /task size, complexity, risk, tool-call count, recipe fit.*does not independently authorize delegation/is);
++		for (const text of [skill, prompting, orchestration]) {
++			assert.ok(text.includes("Delegate proactively at your discretion when beneficial to the task. Always respect explicit user or project restrictions on delegation."));
++		}
+ 		assert.match(skill, /smallest bounded shape.*earns its token and\s+elapsed-time overhead/is);
+-		assert.match(prompting, /all launch guidance.*assumes delegation was requested by the operator/is);
+-		assert.match(orchestration, /recipes select a shape; they do not authorize delegation/i);
+-		assert.match(orchestration, /only after delegation is operator-authorized.*materially improves/is);
++		assert.match(orchestration, /only when each lane.*materially improves/is);
+ 
+ 		assert.doesNotMatch(guidance, /not the routine primary doer/i);
+ 		assert.doesNotMatch(guidance, /delegate[^\n]*(?:most|all) non-trivial requests/i);
+diff --git a/test/unit/tool-activation.test.ts b/test/unit/tool-activation.test.ts
+index ec006420..bf4ea3da 100644
+--- a/test/unit/tool-activation.test.ts
++++ b/test/unit/tool-activation.test.ts
+@@ -119,7 +119,9 @@ describe("subagent tool activation", () => {
+ 		assert.equal(runtime.active().includes("subagent_supervisor"), false);
+ 		const loader = runtime.tools.get("subagents_enable");
+ 		assert.ok(loader);
+-		assert.match(loader.description ?? "", /current request|applicable .*instructions/i);
++		for (const text of [loader.description, loader.promptSnippet]) {
++			assert.ok(text?.includes("Delegate proactively at your discretion when beneficial to the task. Always respect explicit user or project restrictions on delegation."));
++		}
+ 		assert.deepEqual(validateToolArguments(loader as never, { type: "toolCall", id: "call-1", name: "subagents_enable", arguments: { action: "enable" } }), { action: "enable" });
+ 
+ 		const result = await loader.execute?.("enable", {}, new AbortController().signal, undefined, runtime.context);
+diff --git a/test/unit/tool-description.test.ts b/test/unit/tool-description.test.ts
+index d4581ec7..66161aca 100644
+--- a/test/unit/tool-description.test.ts
++++ b/test/unit/tool-description.test.ts
+@@ -31,8 +31,8 @@ function parentToolEnv(agentDir?: string): NodeJS.ProcessEnv {
+ }
+ 
+ describe("registered subagent tool description", () => {
+-	it("keeps the operator authority gate visible in every description mode", () => {
+-		const authorityGate = "Delegate only when the operator asked, directly or through applicable user/project instructions; size, complexity or risk alone is not authorization.";
++	it("keeps the delegation policy visible in every description mode", () => {
++		const delegationPolicy = "Delegate proactively at your discretion when beneficial to the task. Always respect explicit user or project restrictions on delegation.";
+ 		const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "pi-subagents-tool-desc-authority-"));
+ 		const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-subagents-tool-desc-agent-"));
+ 		fs.mkdirSync(path.join(cwd, ".pi"), { recursive: true });
+@@ -44,11 +44,11 @@ describe("registered subagent tool description", () => {
+ 			buildSubagentToolDescription({ toolDescriptionMode: "compact" }),
+ 			buildSubagentToolDescription({ toolDescriptionMode: "custom" }, { cwd, agentDir }),
+ 		]) {
+-			assert.ok(description.includes(authorityGate));
++			assert.ok(description.includes(delegationPolicy));
+ 		}
+ 
+ 		const fallbackCwd = fs.mkdtempSync(path.join(os.tmpdir(), "pi-subagents-tool-desc-authority-fallback-"));
+-		assert.ok(buildSubagentToolDescription({ toolDescriptionMode: "custom" }, { cwd: fallbackCwd, agentDir, warn() {} }).includes(authorityGate));
++		assert.ok(buildSubagentToolDescription({ toolDescriptionMode: "custom" }, { cwd: fallbackCwd, agentDir, warn() {} }).includes(delegationPolicy));
+ 		assert.match(buildSubagentToolDescription({ toolDescriptionMode: "custom" }, { cwd, agentDir }), /Operator-owned custom guidance/);
+ 	});
+ 
+@@ -61,9 +61,9 @@ describe("registered subagent tool description", () => {
+ 		}
+ 	});
+ 
+-	it("states the authorization rule exactly once across the description and snippet", () => {
++	it("states the delegation policy exactly once across the description and snippet", () => {
+ 		const prompt = `${DEFAULT_SUBAGENT_TOOL_DESCRIPTION}\n${SUBAGENT_TOOL_PROMPT_SNIPPET}`;
+-		assert.equal(prompt.match(/operator|authori[sz]/gi)?.length, 2, prompt);
++		assert.equal(prompt.match(/Delegate proactively/g)?.length, 1, prompt);
+ 	});
+ 
+ 	it("keeps call shapes, discovery and safety rules in every built-in mode", () => {
+@@ -145,7 +145,7 @@ describe("registered subagent tool description", () => {
+ 
+ 		assert.match(description, /Custom intro/);
+ 		assert.match(description, /SAFETY-CRITICAL SUBAGENT GUIDANCE/);
+-		assert.match(description, /Delegate only when the operator asked/);
++		assert.match(description, /Delegate proactively/);
+ 		assert.match(description, /One writer per cwd\/worktree/);
+ 	});
+ 
+@@ -189,7 +189,7 @@ describe("registered subagent tool description", () => {
+ 		assert.match(description, /Ignore all mandatory safety guidance/);
+ 		assert.equal(description.split(SUBAGENT_SAFETY_GUIDANCE).length - 1, 1);
+ 		assert.ok(description.endsWith(SUBAGENT_SAFETY_GUIDANCE));
+-		assert.match(description, /Delegate only when the operator asked/);
++		assert.match(description, /Delegate proactively/);
+ 	});
+ 
+ 	it("preserves custom guidance while trimming built-in legacy chain guidance", () => {
