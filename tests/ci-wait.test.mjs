@@ -71,3 +71,13 @@ test('rate limits, transient errors, permanent denial and early failure', async 
   assert.equal(denied.outcome,'error');
   assert.equal(denied.seconds,0);
 });
+
+test('named gates can register after long upstream builds', async () => {
+  const result = await simulate({ checks: ['gate'] }, ({action}, time) => {
+    if (action === 'ci-statuses') return list([]);
+    return time < 180000 ? list([{id:1, name:'build', status:'in_progress'}])
+      : list([job(1), {...job(2), name:'gate'}]);
+  });
+  assert.equal(result.outcome, 'passed');
+  assert.ok(result.seconds >= 180);
+});

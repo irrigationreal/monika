@@ -41,8 +41,8 @@ only the run endpoint. Lists are limited to 20 pages per source; incomplete
 pagination is an error. `checks` selects exact names on PR/SHA targets. All
 selected names must appear; duplicate jobs count individually. Without an
 explicit list, wait for the observed terminal set to stay stable for 20 seconds.
-Neither mode proves branch protection or merge eligibility. No matching rows
-for two minutes returns `no_checks`; a partially observed selection waits for
+Neither mode proves branch protection or merge eligibility. No CI rows
+for two minutes returns `no_checks`; when other checks exist, wait for
 missing names until timeout. `failFast: true` returns on failure or cancellation
 without waiting for siblings. Attention or unknown states return immediately.
 

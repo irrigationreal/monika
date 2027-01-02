@@ -90,7 +90,7 @@ async function snapshot(args, get, sha) {
     if (!latest.has(row.context) || latest.get(row.context).id < row.id) latest.set(row.context, row);
   }
   for (const row of latest.values()) checks.push(normalize(row, row.context));
-  return args.checks ? checks.filter(c => args.checks.includes(c.name)) : checks;
+  return checks;
 }
 
 function summary(checks, expected) {
@@ -136,7 +136,8 @@ export async function monitor(args, signal, progress, {
       try {
         const changed = pr && await head();
         if (changed) return changed;
-        const rows = await snapshot(args, get, sha);
+        const observed = await snapshot(args, get, sha);
+        const rows = checks ? observed.filter(c => checks.includes(c.name)) : observed;
         last = summary(rows, checks);
         const { counts, missing } = last;
         const problem = ['needs_attention','indeterminate','failed','cancelled'].find(k => counts[k]);
@@ -147,7 +148,7 @@ export async function monitor(args, signal, progress, {
         let done;
         if (counts.needs_attention || counts.indeterminate || (args.failFast && problem)) done = problem;
         else if (pending) {
-          if (!rows.length && (mode === 'status' || elapsed() >= 120000)) done = 'no_checks';
+          if (!observed.length && (mode === 'status' || elapsed() >= 120000)) done = 'no_checks';
           else if (mode === 'status') done = 'waiting';
         } else if (run || checks || mode === 'status' || now() - since >= 20000) done = outcome;
         if (done) return (pr && await head()) || result(done);
