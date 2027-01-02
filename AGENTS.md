@@ -126,6 +126,7 @@ runtime before assuming a host CLI is needed. Use `monika-access commit` with
 a message on stdin, `monika-access push BRANCH` and `monika-access forge`
 with JSON on stdin. For a remote checkout use the explicit trusted-target
 `monika-access remote` workflow from the runtime, never copy tokens or keys.
+Use the direct `ci_wait` tool for managed CI status and same-turn waits instead of shell polling; see `docs/ci-wait.md`.
 See `services/credentiald/README.md` for supported actions and exclusions.
 Do not broaden a locked worker's target. Do not retry uncertain mutations
 without inspecting their effects. Only an operator outside the active runtime

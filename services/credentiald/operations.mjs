@@ -33,7 +33,23 @@ export async function forge(kind, entry, input, request = fetch) {
   const { number, action, title, body, head, base: target, sha } = input;
   let path = '', data;
   if (['pr', 'comment', 'merge', 'edit'].includes(action)) check(Number.isSafeInteger(number) && number > 0);
+  const page = input.page ?? 1;
+  const github = kind === 'github';
+  const ci = typeof action === 'string' && action.startsWith('ci-');
+  if (ci) check(Number.isSafeInteger(page) && page > 0 && page <= 20);
   switch (action) {
+    case 'ci-run':
+      check(Number.isSafeInteger(number) && number > 0);
+      path = '/actions/runs/' + number;
+      break;
+    case 'ci-checks':
+    case 'ci-statuses':
+      check(typeof sha === 'string' && /^[a-f0-9]{40}$/.test(sha));
+      if (action === 'ci-checks') check(github);
+      path = '/commits/' + sha + (github
+        ? (action === 'ci-checks' ? '/check-runs?filter=latest&' : '/status?') + 'per_page=50&'
+        : '/statuses?sort=highestindex&limit=50&') + 'page=' + page;
+      break;
     case 'repo': break;
     case 'prs': path = '/pulls'; break;
     case 'issues': path = '/issues'; break;
@@ -59,6 +75,14 @@ export async function forge(kind, entry, input, request = fetch) {
     headers: { authorization: `${kind === 'github' ? 'Bearer' : 'token'} ${entry.value}`, 'user-agent': 'monika-credentiald', 'content-type': 'application/json' },
     body: data && JSON.stringify(data),
   });
+  if (!response.ok && (ci || action === 'pr')) {
+    const retry = response.headers.get('retry-after');
+    const reset = response.headers.get('x-ratelimit-reset');
+    const limited = response.headers.get('x-ratelimit-remaining') === '0';
+    const seconds = retry == null ? 0 : /^\d+$/.test(retry) ? Number(retry) : (Date.parse(retry) - Date.now()) / 1000;
+    const delay = Math.max(0, seconds || 0, limited ? Number(reset) - Date.now()/1000 || 0 : 0);
+    return { status: response.status, ok: false, retryAfter: Math.min(86400, Math.ceil(delay)), limited };
+  }
   if (!response.ok || response.status === 204) return { status: response.status, ok: response.ok };
   let text = '';
   for await (const chunk of response.body) {
@@ -67,6 +91,20 @@ export async function forge(kind, entry, input, request = fetch) {
   }
   const result = JSON.parse(Buffer.from(text, 'latin1').toString());
   check(!JSON.stringify(result).includes(entry.value));
+  if (ci) {
+    // Workflow payloads and check output can include large, private event bodies.
+    const project = ({ id, name, title, context, status, state, conclusion, html_url, need_approval }) =>
+      ({ id, name, title, context, status, state, conclusion, html_url, need_approval });
+    if (action === 'ci-run') return { status: response.status, ok: true, result: project(result) };
+    const rows = github ? (action === 'ci-checks' ? result.check_runs : result.statuses) : result;
+    check(Array.isArray(rows));
+    const total = github ? result.total_count : response.headers.get('x-total-count');
+    if (github) check(Number.isSafeInteger(total) && total >= 0);
+    const more = /rel="next"/.test(response.headers.get('link') ?? '');
+    return { status: response.status, ok: true, result: {
+      rows: rows.map(project), total: total == null ? null : Number(total), more,
+    } };
+  }
   return { status: response.status, ok: true, result };
 }
 

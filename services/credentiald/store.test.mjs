@@ -132,3 +132,28 @@ test('only management can fence operations and only the lease holder can resume'
   assert.equal(await status('resume', admin, 'a'),200);
   assert.equal(await status('ops/list', runtime),200);
 });
+
+test('CI reads are authenticated, paged, bounded and omit workflow payloads', async () => {
+  const { forge } = await import('./operations.mjs');
+  const input = { repo: 'owner/private', sha: 'a'.repeat(40), action: 'ci-statuses', page: 2 };
+  const entry = { value: 'private-token' };
+  for (const kind of ['github','forgejo']) {
+    const value = await forge(kind,entry,input,async (url, options) => {
+      assert.ok(options.headers.authorization.endsWith(entry.value));
+      assert.equal(options.method,'GET');
+      assert.ok(url.endsWith('page=2'));
+      const rows = [{ id: 3, context: 'test', description: 'private' }];
+      return Response.json(kind === 'github' ? {statuses:rows,total_count:1} : rows);
+    });
+    assert.equal(value.result.rows[0].id,3);
+    assert.ok(!JSON.stringify(value).includes('private'));
+    await assert.rejects(forge(kind,entry,{...input,page:21}));
+    const run = await forge(kind,entry,{...input,action:'ci-run',number:12},async url => {
+      assert.ok(url.endsWith('/actions/runs/12'));
+      return Response.json({id:12,status:'running',event_payload:'secret'});
+    });
+    assert.equal(run.result.event_payload,undefined);
+    const error = await forge(kind,entry,input,async () => new Response('',{status:429,headers:{'retry-after':'35'}}));
+    assert.equal(error.retryAfter,35);
+  }
+});

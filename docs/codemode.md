@@ -84,7 +84,7 @@ at the underlying tool boundary. Reconcile uncertain external effects before ret
 Sequence dependent mutations; do not put related edits in `Promise.all()`.
 
 Delegation (`subagent`, `subagents_enable`, wait tools including `subagent_wait`
-and `bg_wait`, and supervisor/intercom controls), execution/session
+and `bg_wait`, and supervisor/intercom controls), `ci_wait`, execution/session
 control (`relocate`, `pi_run`) and durable-memory mutation tools must be called
 directly, including their Claude aliases. They are omitted from the script's tool
 catalog and guarded at the nested-call boundary. This is a tool-level ceiling,
