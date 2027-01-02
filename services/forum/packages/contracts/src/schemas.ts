@@ -2041,3 +2041,17 @@ export const ConnectionListSchema = z.object({
   history: z.array(z.object({ at: z.string(), operation: z.string(), id: z.string() })),
 });
 export type ConnectionListDto = z.infer<typeof ConnectionListSchema>;
+
+export const SecretGrantWriteSchema = z.object({
+  alias: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/),
+  description: z.string().max(512),
+}).strict();
+export type SecretGrantWriteDto = z.infer<typeof SecretGrantWriteSchema>;
+
+export const SecretGrantListSchema = z.object({
+  items: z.array(z.object({ id: z.string(), ...SecretGrantWriteSchema.shape })),
+  history: z.array(z.object({ at: z.string(), operation: z.string(), id: z.string() })).max(50),
+});
+export type SecretGrantManagementDto =
+  | { available: false }
+  | ({ available: true; secrets: SecretMetadataDto[] } & z.infer<typeof SecretGrantListSchema>);

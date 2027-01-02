@@ -1,10 +1,20 @@
 import { randomUUID } from 'node:crypto';
 
-import { manageConnection } from '../secretBroker';
-import { ConnectionKindSchema, ConnectionListSchema, ConnectionWriteSchema, SecretWriteRequestSchema } from '@irrigationreal/codex-forum-contracts';
+import {
+  ConnectionKindSchema,
+  ConnectionListSchema,
+  ConnectionWriteSchema,
+  SecretGrantListSchema,
+  SecretGrantWriteSchema,
+  SecretMetadataDtoSchema,
+  SecretWriteRequestSchema,
+} from '@irrigationreal/codex-forum-contracts';
+
+import { manageConnection, manageSecretGrant } from '../secretBroker';
 
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 
+import type { SecretGrantManagementDto } from '@irrigationreal/codex-forum-contracts';
 import type { SecretBroker } from '@irrigationreal/codex-forum-core';
 
 import type { ForumStore } from '../store';
@@ -53,6 +63,47 @@ export function registerSecretRoutes({ app, store, access, broker }: { app: Fast
         return { ok: true };
       } catch { throw app.httpErrors.serviceUnavailable('Connection rejected or service unavailable'); }
     } });
+  }
+
+  app.get('/admin/secret-grants', async (request, reply): Promise<SecretGrantManagementDto> => {
+    const owner = adminUser(request);
+    privateResponse(reply);
+    if (!process.env['MONIKA_CREDENTIALD_BASE_URL']) return { available: false };
+    try {
+      const { items, history } = SecretGrantListSchema.parse(await manageSecretGrant('GET'));
+      const secrets = SecretMetadataDtoSchema.array().parse(store.listSecrets(owner));
+      const ids = new Set(secrets.map((secret) => secret.id));
+      return {
+        available: true,
+        secrets,
+        items: items.filter(({ id }) => ids.has(id)),
+        history: history.filter(({ id }) => ids.has(id)),
+      };
+    } catch {
+      throw app.httpErrors.serviceUnavailable('Credential service unavailable');
+    }
+  });
+  for (const method of ['PUT', 'DELETE'] as const) {
+    app.route({
+      method,
+      url: '/admin/secret-grants/:id',
+      handler: async (request, reply) => {
+        const owner = adminUser(request);
+        privateResponse(reply);
+        const { id } = request.params as { id: string };
+        if (!/^[A-Za-z0-9_-]{1,128}$/.test(id) || !store.getSecret(id, owner)) {
+          throw app.httpErrors.notFound('Secret not found');
+        }
+        const input = method === 'PUT' ? SecretGrantWriteSchema.safeParse(request.body) : undefined;
+        if (input && !input.success) throw app.httpErrors.badRequest('Invalid access grant');
+        try {
+          await manageSecretGrant(method, id, input?.data);
+          return { ok: true };
+        } catch {
+          throw app.httpErrors.serviceUnavailable('Grant rejected or credential service unavailable');
+        }
+      },
+    });
   }
 
   app.get('/secrets', async (request, reply) => {

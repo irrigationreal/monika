@@ -25,7 +25,7 @@ ENV MONIKA_BUILD_COMMIT=$MONIKA_BUILD_COMMIT \
 
 # System deps — base + Chromium headless requirements
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates git curl bash openssh-client ripgrep fd-find \
+    ca-certificates git curl bash python3 openssh-client ripgrep fd-find \
     libxcb-shm0 libx11-xcb1 libx11-6 libxcb1 libxext6 libxrandr2 \
     libxcomposite1 libxcursor1 libxdamage1 libxfixes3 libxi6 \
     libgtk-3-0t64 libpangocairo-1.0-0 libpango-1.0-0 libatk1.0-0t64 \

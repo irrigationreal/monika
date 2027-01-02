@@ -116,7 +116,11 @@ lossiness, recovery and transport limits.
 The [credential service](../services/credentiald/README.md) owns its encrypted
 store, not sessions or memory. Forum browser administrators manage agent
 connections over a distinct management channel. Runtime processes can use
-those connections through a separate operational channel. All code within a
+those connections through a separate operational channel. Unlike managed
+connections, general grants explicitly authorize that channel to release
+plaintext to runtime programs. Both imported and new personal secrets start
+private. A browser admin may grant their own secrets; credentiald checks
+availability at checkout, independently of Forum posts or Pi identity. All code within a
 trusted runtime can exercise that authority; separate containers do not
 isolate an administrator of the Docker host. The default legacy installation
 continues to use agentd for personal secret custody.

@@ -234,4 +234,7 @@ Restore all components to isolated scratch, never against live writers. Run
 `verify` with the recovered store and root, then `reconcile` with an offline
 copy of the matching Forum database and its WAL at `/legacy`. An integrity
 check alone does not demonstrate decryptability. Account for provider-side
-revocations and rotations before restoring any operational access.
+revocations and rotations before restoring any operational access. General
+grants and checkout history travel with the credential database, not Forum
+metadata. Restoring an older snapshot can reinstate revoked access: review
+grants in isolation before exposing the operations channel.

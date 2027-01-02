@@ -51,9 +51,9 @@ the canonical session.
 
 ## Secret management
 
-The forum owns secret metadata and browser ownership checks; agentd owns encrypted custody by default. With [credentiald](../services/credentiald/README.md), the Forum backend selects its dedicated management endpoint at boot, never on a per-request fallback. Both **Admin → Secrets** (`/admin?section=secrets`) and `/admin/secrets` render the same two panels. Only browser-session administrators can manage agent connections via `/api/admin/agent-connections`. The personal `/secrets` route never loads agent connections. Personal records do not grant runtime access.
+The forum owns secret metadata and browser ownership checks; agentd owns encrypted custody by default. With [credentiald](../services/credentiald/README.md), the Forum backend selects its dedicated management endpoint at boot, never on a per-request fallback. Both **Admin → Secrets** (`/admin?section=secrets`) and `/admin/secrets` render the same management controls. Only browser-session administrators can manage agent connections via `/api/admin/agent-connections`. The personal `/secrets` route never loads agent connections or grants. The browser admin grant API is `/api/admin/secret-grants` (GET list and recent checkouts, PUT or DELETE by secret ID). Personal records are private by default. With credentiald, a browser administrator can separately grant the whole trusted runtime general access to their own secrets in Admin → Secrets. Only credentiald stores these grants and records checkouts.
 
-Secret list/detail/admin responses are metadata-only and values are never persisted in forum SQLite. Agentd's internal broker uses the existing ECHS bearer token plus `MONIKA_AGENTD_SECRET_KEY` and exposes no plaintext HTTP response endpoint. Grant attachment to post-dispatch operations is a follow-up because v1 has no existing hook point.
+Secret list/detail/admin responses are metadata-only and values are never persisted in forum SQLite. Agentd's internal broker uses the existing ECHS bearer token plus `MONIKA_AGENTD_SECRET_KEY` and exposes no plaintext HTTP response endpoint. General access is independent of post dispatch: the Forum does not authorize checkouts by topic or pass secrets in prompts. See [runtime grants](../services/credentiald/README.md#general-access).
 
 ## Component documentation
 

@@ -116,7 +116,7 @@ Monika/
 │
 ├── services/
 │   ├── agentd/               Pi-backed HTTP/SSE runtime daemon
-│   ├── credentiald/          Optional encrypted custody and agent connections
+│   ├── credentiald/          Encrypted custody, runtime grants and agent connections
 │   ├── memstore/             SQLite FTS5 transcript and observation service
 │   └── forum/                Forum UI and Pi-session projection service
 │
