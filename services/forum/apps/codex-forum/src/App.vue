@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 
 import { startAuthentication } from '@simplewebauthn/browser';
 
+import { clearChatDrafts } from './composables/useTemporaryChat';
 import VMonikaLogo from './components/VMonikaLogo.vue';
 import { useForumState } from './composables/useForumState';
 import { useTheme } from './composables/useTheme';
@@ -16,6 +17,7 @@ import type { RouteLocationRaw } from 'vue-router';
 const route = useRoute();
 const router = useRouter();
 const state = useForumState();
+watch(() => state.currentUser.value?.id, clearChatDrafts, { flush: 'sync' });
 const { theme, resolvedTone, cycleTheme, initTheme } = useTheme();
 
 const loginUsername = ref('');
@@ -149,7 +151,6 @@ const forumLinks = computed<NavigationLink[]>(() => {
   if (state.isLoggedIn.value) {
     links.push(
       { label: 'Monika Chat', to: { name: 'monika.chat' } },
-      { label: 'Chat', to: { name: 'chat.home' } },
       { label: 'Developers', to: { name: 'developer.portal' } },
       { label: 'API Docs', to: { name: 'api.docs' } }
     );
@@ -269,7 +270,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="vb-body">
+  <div class="vb-body" :class="{ 'chat-page': route.name === 'monika.chat' }">
     <div class="vb-shell">
       <header class="vb-header">
         <button class="vb-logo" type="button" aria-label="Go to forum home" @click="goHome">

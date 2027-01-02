@@ -107,3 +107,10 @@ export interface TopicStats {
   lastPostAuthorName: string | null;
   lastPostAt: string | null;
 }
+
+/** Installation vocabulary, not session instructions. Only one fallback per site. */
+export interface ChatContextPolicy {
+  enabled: boolean;
+  terms: string[];
+  fallback: boolean;
+}

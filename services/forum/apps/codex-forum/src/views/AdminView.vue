@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import ChatContextFields from '../components/ChatContextFields.vue';
+import { emptyPolicy } from '../lib/chatContext';
+
 import { ref, computed, onMounted, watch, type ObjectDirective } from 'vue';
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router';
 import { useForumState } from '../composables/useForumState';
@@ -231,6 +234,8 @@ const adminForums = ref<AdminForumDto[]>([]);
 const loadingAdminForums = ref(false);
 const adminForumsError = ref('');
 // Create forum form
+const newPolicy = ref(emptyPolicy());
+const editPolicy = ref(emptyPolicy());
 const newForumName = ref('');
 const newForumDescription = ref('');
 const newForumCwd = ref('');
@@ -770,6 +775,7 @@ async function createForum(): Promise<void> {
   try {
     await api.createAdminForum({
       name: newForumName.value.trim(),
+      chatContext: newPolicy.value,
       description: newForumDescription.value.trim() || null,
       cwd: newForumCwd.value.trim() || null,
       prePrompt: newForumPrePromptEnabled.value ? newForumPrePrompt.value.trim() || null : null,
@@ -779,6 +785,7 @@ async function createForum(): Promise<void> {
       visibility: newForumVisibility.value
     });
     newForumName.value = '';
+    newPolicy.value = emptyPolicy();
     newForumDescription.value = '';
     newForumCwd.value = '';
     newForumPrePrompt.value = '';
@@ -800,6 +807,7 @@ async function createForum(): Promise<void> {
 function openEditForum(forum: AdminForumDto): void {
   editingForum.value = forum;
   editForumName.value = forum.name;
+  editPolicy.value = forum.chatContext ? { ...forum.chatContext, terms: [...forum.chatContext.terms] } : emptyPolicy();
   editForumDescription.value = forum.description ?? '';
   editForumCwd.value = forum.cwd ?? '';
   editForumPrePrompt.value = forum.prePrompt ?? '';
@@ -836,6 +844,7 @@ async function saveForumEdit(): Promise<void> {
   try {
     await api.updateAdminForum(editingForum.value.id, {
       name: editForumName.value.trim(),
+      chatContext: editPolicy.value,
       description: editForumDescription.value.trim() || null,
       cwd: editForumCwd.value.trim() || null,
       prePrompt: editForumPrePromptEnabled.value ? editForumPrePrompt.value.trim() || null : null,
@@ -2254,6 +2263,7 @@ onMounted(async () => {
                 <option value="admin">Admins only</option>
               </select>
             </div>
+            <ChatContextFields v-model="newPolicy" :forums="adminForums" :name="newForumName" :archived="newForumStatus==='archived'" />
             <div class="vb-form-row">
               <label for="newForumCwd">Working Directory (CWD):</label>
               <input
@@ -2399,6 +2409,7 @@ onMounted(async () => {
                 <option value="admin">Admins only</option>
               </select>
             </div>
+            <ChatContextFields v-model="editPolicy" :forums="adminForums" :name="editForumName" :archived="editForumStatus==='archived'" :id="editingForum.id"/>
             <div class="vb-form-row">
               <label for="editForumCwd">Working Directory (CWD):</label>
               <input

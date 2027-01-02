@@ -1,5 +1,6 @@
 import { TemporaryChatRequestSchema, TemporaryChatResponseSchema } from '@irrigationreal/codex-forum-contracts';
 
+import { mapChatContextOption } from '../mappers/dto';
 import { parseBody } from '../utils/validation';
 
 import type { FastifyInstance } from 'fastify';
@@ -30,6 +31,10 @@ export function registerTemporaryChatRoutes(
           const forum = store.getForum(chat.forumId);
           return forum && access.canViewForum(forum, identity);
         });
+      result.contexts = store
+        .listForums({ includeArchived: false })
+        .filter((f) => f.status === 'active' && access.canViewForum(f, identity) && access.canCreateTopic(f, identity))
+        .map((f) => mapChatContextOption(f, store.getChatContext(f.id)));
       return result;
     }
     const forum = access.requireForumVisibleById(input.forumId, identity);

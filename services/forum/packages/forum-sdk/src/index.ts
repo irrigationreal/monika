@@ -1078,6 +1078,7 @@ export function createForumSdk(options?: ForumSdkOptions) {
       name: string;
       description?: string | null;
       cwd?: string | null;
+      chatContext?: AdminForumDto['chatContext'];
       prePrompt?: string | null;
       parentForumId?: string | null;
       category?: string | null;
@@ -1090,6 +1091,7 @@ export function createForumSdk(options?: ForumSdkOptions) {
         name?: string;
         description?: string | null;
         cwd?: string | null;
+        chatContext?: AdminForumDto['chatContext'];
         prePrompt?: string | null;
         parentForumId?: string | null;
         category?: string | null;

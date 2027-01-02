@@ -2055,6 +2055,21 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 56,
+    name: 'forum-chat-context',
+    up: (db) => {
+      db.exec(`
+        create table forum_chat_context (
+          forum_id text primary key references forums(id) on delete cascade,
+          enabled integer not null,
+          terms_json text not null,
+          fallback integer not null
+        );
+        create unique index forum_chat_default on forum_chat_context(fallback) where fallback = 1;
+      `);
+    },
+  },
 ];
 
 export const SCHEMA_VERSION: number = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;

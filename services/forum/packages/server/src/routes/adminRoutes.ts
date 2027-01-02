@@ -39,7 +39,7 @@ import {
 } from '../tamperPlugins';
 import { buildAdminSkillsCatalog } from '../utils/skillsCatalog';
 import { mapTopicRowToDomain } from '../mappers/db';
-import { mapTopicToDto } from '../mappers/dto';
+import { mapAdminForumToDto, mapTopicToDto } from '../mappers/dto';
 import type {
   MessageTamperDirection,
   MessageTamperStage
@@ -509,52 +509,21 @@ export function registerAdminRoutes({
     requireAdmin(request);
     const forums = store.listForums({ includeArchived: true });
     return {
-      items: forums.map((f) => ({
-        id: f.id,
-        parentForumId: f.parent_forum_id,
-        category: f.category,
-        name: f.name,
-        description: f.description,
-        cwd: f.cwd,
-        prePrompt: f.pre_prompt,
-        status: f.status,
-        visibility: f.visibility,
-        archivedAt: f.archived_at,
-        topicCount: store.getForumTopicCount(f.id),
-        createdAt: f.created_at,
-        updatedAt: f.updated_at
-      }))
+      items: forums.map((f) => mapAdminForumToDto(f, store.getForumTopicCount(f.id), store.getChatContext(f.id)))
     };
   });
 
   app.post('/admin/forums', async (request) => {
     requireAdmin(request);
     const body = parseBody(app, AdminCreateForumRequestSchema, request.body);
-    const forum = store.createForum(
-      body.name.trim(),
-      body.description ?? null,
-      body.cwd ?? null,
-      body.parentForumId ?? null,
-      body.category ?? null,
-      body.status ?? 'active',
-      body.visibility ?? 'public',
-      body.prePrompt ?? null
-    );
-    return {
-      id: forum.id,
-      parentForumId: forum.parent_forum_id,
-      category: forum.category,
-      name: forum.name,
-      description: forum.description,
-      cwd: forum.cwd,
-      prePrompt: forum.pre_prompt,
-      status: forum.status,
-      visibility: forum.visibility,
-      archivedAt: forum.archived_at,
-      topicCount: 0,
-      createdAt: forum.created_at,
-      updatedAt: forum.updated_at
-    };
+    return store.runInTransaction(() => {
+      const forum = store.createForum(
+        body.name.trim(), body.description ?? null, body.cwd ?? null, body.parentForumId ?? null,
+        body.category ?? null, body.status ?? 'active', body.visibility ?? 'public', body.prePrompt ?? null
+      );
+      if (body.chatContext) store.setChatContext(forum.id, body.chatContext);
+      return mapAdminForumToDto(forum, 0, store.getChatContext(forum.id));
+    });
   });
 
   app.patch('/admin/forums/:forumId', async (request) => {
@@ -605,23 +574,12 @@ export function registerAdminRoutes({
     if (body.archivedAt !== undefined) {
       updates.archivedAt = body.archivedAt;
     }
-    const updated = store.updateForum(forumId, updates);
-
-    return {
-      id: updated!.id,
-      parentForumId: updated!.parent_forum_id,
-      category: updated!.category,
-      name: updated!.name,
-      description: updated!.description,
-      cwd: updated!.cwd,
-      prePrompt: updated!.pre_prompt,
-      status: updated!.status,
-      visibility: updated!.visibility,
-      archivedAt: updated!.archived_at,
-      topicCount: store.getForumTopicCount(forumId),
-      createdAt: updated!.created_at,
-      updatedAt: updated!.updated_at
-    };
+    return store.runInTransaction(() => {
+      if (body.chatContext) store.setChatContext(forumId, body.chatContext);
+      const updated = store.updateForum(forumId, updates);
+      if (!updated) throw app.httpErrors.notFound('Forum not found');
+      return mapAdminForumToDto(updated, store.getForumTopicCount(forumId), store.getChatContext(forumId));
+    });
   });
 
   app.delete('/admin/forums/:forumId', async (request) => {

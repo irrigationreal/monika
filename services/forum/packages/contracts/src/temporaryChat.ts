@@ -1,5 +1,28 @@
 import { z } from 'zod';
 
+export const ChatContextPolicySchema: z.ZodType<import('@irrigationreal/codex-forum-core').ChatContextPolicy> =
+  z.object({
+    enabled: z.boolean(),
+    fallback: z.boolean(),
+    terms: z
+      .array(
+        z
+          .string()
+          .trim()
+          .min(1)
+          .max(100)
+          .regex(/[\p{L}\p{N}]/u)
+      )
+      .max(200)
+      .transform((terms) => [...new Set(terms.map((t) => t.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ')))]),
+  });
+const context = z.object({
+  id: z.string(),
+  name: z.string(),
+  visibility: z.string(),
+  chatContext: ChatContextPolicySchema,
+});
+export type ChatContextOption = z.infer<typeof context>;
 const chat = z.object({ id: z.uuid(), forumId: z.string().min(1).max(128) });
 const message = chat.extend({
   model: z.string().max(256).optional(),
@@ -15,6 +38,7 @@ export const TemporaryChatRequestSchema = z.discriminatedUnion('action', [
 ]);
 const summary = chat.extend({ preview: z.string(), updated: z.number(), expires: z.number(), active: z.boolean() });
 export const TemporaryChatResponseSchema = z.object({
+  contexts: z.array(context).optional(),
   chats: z.array(summary).optional(),
   chat: summary.optional(),
   deleted: z.boolean().optional(),

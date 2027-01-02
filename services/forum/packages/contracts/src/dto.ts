@@ -479,6 +479,7 @@ export interface AdminForumDto {
   name: string;
   description: string | null;
   cwd: string | null;
+  chatContext?: import('@irrigationreal/codex-forum-core').ChatContextPolicy;
   prePrompt: string | null;
   status?: 'active' | 'archived';
   visibility: ForumVisibility;
