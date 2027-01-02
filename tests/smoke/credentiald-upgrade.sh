@@ -87,6 +87,20 @@ stack up -d --no-build --pull never --wait --wait-timeout 90
 for svc in monika forum; do
   stack exec -T "$svc" node -e 'if(require("node:fs").existsSync("/workspace/monika/runtime/credentiald/keys/root")) process.exit(1)'
 done
+# Imported values are private until explicitly granted. Only disposable fixtures here.
+if stack exec -T monika monika-access run --quiet --stdin demo -- true; then exit 1; fi
+stack exec -T credentiald node --input-type=module <<'JS'
+import { readFileSync } from 'node:fs';
+const headers = {authorization: 'Bearer ' + readFileSync('/keys/management','utf8').trim(), 'content-type':'application/json'};
+const response = await fetch('http://127.0.0.1:7730/v1/grants/smoke', {
+  method:'PUT', headers, body:JSON.stringify({alias:'demo', description:'Disposable test'})
+});
+if (!response.ok) process.exit(1);
+JS
+stack exec -T monika monika-access secrets describe demo | grep -q demo
+stack exec -T monika monika-access run --stdin demo -- python3 -c '
+import imaplib, sqlite3, ssl, sys
+assert sys.stdin.read() == "synthetic"'
 stack exec -T forum node_modules/.bin/tsx -e '
   const {createSecretBroker}=require("./src/secretBroker");
   const broker=createSecretBroker(null,process.env);
@@ -96,6 +110,7 @@ stack exec -T credentiald node --input-type=module -e '
   const headers={authorization:`Bearer ${readFileSync("/keys/management","utf8").trim()}`};
   const r=await fetch("http://127.0.0.1:7730/v1/internal/secrets/smoke",{headers});
   if((await r.json()).enabled!==false)process.exit(1);'
+if stack exec -T monika monika-access run --quiet --stdin demo -- true; then exit 1; fi
 stack exec -T credentiald sh -eu <<'SH'
 export GNUPGHOME=$(mktemp -d)
 gpg --batch --pinentry-mode loopback --passphrase '' --quick-generate-key 'Monika <monika@neosynth.net>' ed25519 cert 1d

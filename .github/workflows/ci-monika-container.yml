@@ -99,6 +99,9 @@ jobs:
       - name: Check web search provider logic
         run: tests/web-search.sh
 
+      - name: Check general credential checkout and CLI handling
+        run: node --test tests/secret-{run,consumption}.test.mjs
+
       - name: Check managed CI monitoring
         run: node --test tests/ci-wait.test.mjs
 

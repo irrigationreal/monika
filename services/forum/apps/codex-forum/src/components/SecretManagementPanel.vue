@@ -15,6 +15,7 @@ const pending = ref<{ secret: SecretMetadataDto; action: 'Delete' | 'Disable' | 
 const { resolvedTone } = useTheme();
 
 const props = withDefaults(defineProps<{ admin?: boolean }>(), { admin: false });
+const emit = defineEmits<{ changed: [] }>();
 
 const items = ref<SecretMetadataDto[]>([]);
 const loading = ref(true);
@@ -115,8 +116,10 @@ async function applyChange(): Promise<void> {
       feedback.value = editingId.value ? 'Secret replaced.' : 'Secret added.';
       resetForm();
     }
+    emit('changed');
     await load();
   } catch {
+    emit('changed');
     resetForm();
     items.value = [];
     needsRefresh.value = true;
@@ -159,7 +162,7 @@ onMounted(load);
           ? 'You can manage records for all owners. New secrets belong to your account.'
           : 'Only your records are listed here.'
       }}
-      Personal secrets do not configure agent connections. Values are write-only.
+      Personal secrets do not configure agent connections. Stored values are never displayed in the browser.
     </p>
     <p v-if="feedback" role="status">{{ feedback }}</p>
     <p v-if="error" class="vb-login-error" role="alert">{{ error }}</p>

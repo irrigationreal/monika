@@ -2,14 +2,15 @@ import { createServer } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 
 import { certify, forge, signCommit } from './operations.mjs';
+import { validAlias, validGrant } from './store.mjs';
 import { gitTransport } from './transport.mjs';
 
-async function body(req) {
+async function body(req, limit = 1024 * 1024) {
   let length = 0;
   const chunks = [];
   for await (const chunk of req) {
     length += chunk.length;
-    if (length > 1024 * 1024) throw Error('Body limit');
+    if (length > limit) throw Error('Body limit');
     chunks.push(chunk);
   }
   return JSON.parse(Buffer.concat(chunks).toString());
@@ -43,6 +44,35 @@ export function managementServer(store, token, operations) {
     if (lease) return send(503, { error: 'draining' });
     active++;
     try {
+      const grantId = /^\/v1\/grants\/([a-zA-Z0-9_-]{1,128})$/.exec(req.url)?.[1];
+      try {
+        if (req.url === '/v1/grants' && req.method === 'GET') {
+          return send(200, { items: store.grants(), history: store.checkoutHistory() });
+        }
+        if (grantId && req.method === 'PUT') {
+          const input = await body(req, 8192).catch(() => null);
+          if (!validGrant(input)) return send(400, { error: 'invalid_grant' });
+          const result = store.grant(grantId, input);
+          if (result === 'not_found') return send(404, { error: result });
+          if (result === 'alias_in_use') return send(409, { error: result });
+          return send(200, { ok: true });
+        }
+        if (grantId && req.method === 'DELETE') {
+          store.revokeGrant(grantId);
+          return send(200, { ok: true });
+        }
+        if (req.url === '/v1/ops/secrets' && req.method === 'GET') {
+          return send(200, { items: store.availableGrants() });
+        }
+        if (req.url === '/v1/ops/checkout' && req.method === 'POST') {
+          const input = await body(req, 8192).catch(() => null);
+          if (!validAlias(input?.alias)) return send(400, { error: 'invalid_alias' });
+          const result = store.checkout(input.alias);
+          return result ? send(200, result) : send(404, { error: 'not_found' });
+        }
+      } catch {
+        return send(503, { error: 'storage_failed' });
+      }
       try {
         if (req.url === '/v1/connections' && req.method === 'GET') return send(200, { items: store.connections(), history: store.history() });
         const connection = /^\/v1\/connections\/([a-z-]+)$/.exec(req.url)?.[1];

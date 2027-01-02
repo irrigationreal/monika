@@ -2,6 +2,8 @@ import { MemoryTokenStorage } from './storage';
 
 import type {
   ConnectionListDto,
+  SecretGrantManagementDto,
+  SecretGrantWriteDto,
   AccessRuleDto,
   AdminAnalyticsDto,
   AdminCancelDeployOnFinishResponseDto,
@@ -350,6 +352,11 @@ function createApi({
       json<{ ok: boolean }>(`/admin/agent-connections/${encodeURIComponent(kind)}`, { method: 'PUT', body: JSON.stringify(input) }),
     removeAgentConnection: (kind: string) =>
       json<{ ok: boolean }>(`/admin/agent-connections/${encodeURIComponent(kind)}`, { method: 'DELETE' }),
+    secretGrants: () => json<SecretGrantManagementDto>('/admin/secret-grants'),
+    setSecretGrant: (id: string, input: SecretGrantWriteDto) =>
+      json<{ ok: boolean }>(`/admin/secret-grants/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(input) }),
+    revokeSecretGrant: (id: string) =>
+      json<{ ok: boolean }>(`/admin/secret-grants/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     listAdminSecrets: () => json<SecretListResponseDto>('/admin/secrets'),
     createSecret: (input: { name: string; value: string; tags?: string[]; expiresAt?: string | null; enabled?: boolean }) =>
       json<{ secret: SecretMetadataDto }>('/secrets', { method: 'POST', body: JSON.stringify(input) }),

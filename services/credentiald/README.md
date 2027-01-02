@@ -2,7 +2,8 @@
 
 The standalone service implements the Forum secret management protocol. The
 Forum retains ownership and metadata in its own database. This is a custody
-backend, not an API for reading plaintext. Agent connections use a separate namespace and operations token. See the
+backend. Management never returns stored values. The separate operations token
+allows managed operations and plaintext checkout of explicitly granted secrets. See the
 [checkout-local custody requirements](#checkout-local-custody) before changing deployments.
 
 ## Disposable tests
@@ -92,7 +93,7 @@ The checkout overlay binds only `keys/operations` to the runtime, not the root o
 management credential. Socket access is private to the Compose networks.
 The runtime has standing authority over all enrolled connections. No per-user
 or per-session isolation is implied; do not enable this for untrusted workloads.
-Ordinary Forum secrets are not readable by these tools. Agent connection
+Only explicit [general grants](#general-access) release personal secret values. Agent connection
 history records requests, not proof of provider success. Revoke at the provider
 as well; in-flight requests and issued certificates may outlive local removal.
 
@@ -153,3 +154,77 @@ local commit hooks. Remote transfer uses a temporary bare repository in the
 runtime and the checked-out branch. It needs disk space for history and existing
 SSH access with verified host keys. These are CLI operations, not Pi SDK tools;
 locked workers must not change execution targets.
+
+## General access
+
+Use this for applications that need a password or token directly. Unlike a
+managed connection, **general access gives every program in the trusted
+runtime the ability to obtain plaintext**. It is not restricted by user,
+forum, topic, tool, destination or HTTP method. Use a provider-scoped token;
+writing “read only” in the description does not enforce that restriction.
+Keep signing keys and managed tokens out of general access. There is no
+automatic forwarding to SSH targets or fallback to old credential files.
+
+### Enroll and rotate
+
+The first open of a pre-grant database (including `verify`) upgrades its schema
+transactionally. Use a writable recovery copy, not an immutable backup. Verification
+authenticates encrypted grant metadata and checks references and alias indexes.
+Do not run older writers against an upgraded database.
+
+1. Deploy matching images with the checkout overlay. The legacy agentd
+   backend and a management-only installation cannot perform checkout.
+2. In **Admin → Secrets**, create a personal secret or use one you own.
+   New and migrated records start private. As a browser administrator, grant
+   general access separately without re-entering the value. Choose a unique
+   alias (lowercase ASCII letter followed by up to 63 lowercase letters,
+   digits, hyphens or underscores) and a description of at most 512 characters.
+   Both are visible to runtime programs. Never put credentials in either.
+3. Check discovery from the runtime and verify with a harmless provider
+   operation. Discovery proves availability, not provider acceptance.
+4. Replace the value on the same record to rotate without changing its grant.
+   Disable or expiry blocks checkout but does not remove the grant; restoring
+   availability restores access. Revoke to remove the grant without deleting
+   the secret. Delete removes both. Avoid reusing an alias for another account:
+   existing scripts reference the alias, not the record ID.
+
+Revocation stops future checkouts, not running programs, copies or active
+provider sessions. Revoke at the provider if necessary. Review grants before
+changing admin roles; grants are standing runtime authority, not browser
+sessions. Recent checkout history records issuance, not child execution or
+provider success. One invocation can request multiple credentials.
+
+### Use from the runtime
+
+```sh
+monika-access secrets list
+monika-access secrets describe pool-operator
+monika-access run --env OPERATOR_KEY=pool-operator -- python3 inspect-pool.py
+monika-access run --stdin zoho-mail -- python3 /workspace/email-audit/audit.py inventory
+monika-access run --quiet --file TOKEN_PATH=service-token --env API_ID=service-id -- ./client
+```
+
+The programs above are examples, not bundled clients. Python 3 and its standard
+library are available in the runtime. `--stdin` supplies the value without an
+extra newline, `--env` sets a child environment variable, and `--file` sets one
+to the path of a private temporary file. Prefer stdin when possible. Use
+trusted local programs, not shells that expand credentials into arguments.
+The program talks directly to the provider, including uploads and writes.
+
+Use `--quiet` when you do not need child output. Otherwise the wrapper filters
+known values from stdout and stderr as a precaution, **not a sandbox**. Do not
+rely on it for transformed values, binary fidelity, partial disclosures,
+third-party logs, files, subprocesses or network traffic. Environment variables
+may be inherited or inspected. Abrupt termination such as SIGKILL can leave
+files behind. Don't print credentials to diagnose failures.
+
+### Protocol boundary
+
+Forum uses management authentication for `GET /v1/grants` and
+`PUT`/`DELETE /v1/grants/:id`. Only the operations channel can discover
+available aliases (`GET /v1/ops/secrets`) and request a value
+(`POST /v1/ops/checkout` with an alias). The latter response contains plaintext.
+Keep this HTTP channel on the isolated trusted network; never expose it through
+public ingress, record response bodies or include them in traces. Grants live
+in the credential database; back up and [restore](../../docs/backups.md#credential-custody)
+it together with Forum metadata.

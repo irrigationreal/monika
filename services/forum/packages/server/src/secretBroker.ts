@@ -1,5 +1,7 @@
-import type { SecretBroker } from '@irrigationreal/codex-forum-core';
 import { EchsClient } from './echsClient';
+
+import type { SecretGrantWriteDto } from '@irrigationreal/codex-forum-contracts';
+import type { SecretBroker } from '@irrigationreal/codex-forum-core';
 
 // Select once at boot. A transport failure must never split writes across stores.
 export function createSecretBroker(legacy: SecretBroker, env: NodeJS.ProcessEnv): SecretBroker {
@@ -14,15 +16,35 @@ export function createSecretBroker(legacy: SecretBroker, env: NodeJS.ProcessEnv)
   return new EchsClient({ baseUrl, apiToken });
 }
 
-export async function manageConnection(method: string, kind?: string, input?: unknown): Promise<unknown> {
+async function credentialManagement(path: string, method: string, input?: unknown): Promise<Response> {
   const url = process.env['MONIKA_CREDENTIALD_BASE_URL'];
   const token = process.env['MONIKA_CREDENTIALD_MANAGEMENT_TOKEN'];
   if (!url || !token) throw new Error('Credential service unavailable');
-  const response = await fetch(`${new URL(url).origin}/v1/connections${kind ? `/${kind}` : ''}`, {
-    method, redirect: 'error', signal: AbortSignal.timeout(10000),
+  const response = await fetch(`${new URL(url).origin}/v1/${path}`, {
+    method,
+    redirect: 'error',
+    signal: AbortSignal.timeout(10000),
     headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
     ...(input ? { body: JSON.stringify(input) } : {}),
   });
   if (!response.ok) throw new Error('Credential operation rejected');
+  return response;
+}
+
+export async function manageConnection(method: string, kind?: string, input?: unknown): Promise<unknown> {
+  const response = await credentialManagement(`connections${kind ? `/${kind}` : ''}`, method, input);
   return response.json();
+}
+
+export async function manageSecretGrant(
+  method: 'GET' | 'PUT' | 'DELETE',
+  id?: string,
+  input?: SecretGrantWriteDto
+): Promise<unknown> {
+  const response = await credentialManagement(
+    id === undefined ? 'grants' : `grants/${encodeURIComponent(id)}`,
+    method,
+    input
+  );
+  return method === 'GET' ? response.json() : response.body?.cancel();
 }

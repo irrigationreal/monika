@@ -615,7 +615,7 @@ credential custody, redirects, and verification.
 
 ## Forum-managed secrets
 
-The default deployment uses agentd. For managed agent connections use the [credentiald backend](../services/credentiald/README.md). The settings below describe the legacy backend and migration source.
+The default deployment uses agentd. For managed agent connections and general runtime grants use the [credentiald backend](../services/credentiald/README.md). The settings below describe the legacy backend and migration source.
 
 
 Forum user secrets are metadata-owned by the forum and encrypted at rest by agentd. Configure the shared internal ECHS token plus a dedicated 32-byte base64 key and persistent path:
@@ -641,7 +641,7 @@ through the normal quiescent deployment after changing credentials. A broker 401
 means the internal token is missing or mismatched, not a browser login failure;
 after authentication succeeds, a missing encryption key produces a 503.
 
-The browser secrets page returns metadata only; plaintext is never written to forum SQLite or returned by an API list/detail operation. Grant attachment to post-dispatch operations is intentionally a follow-up and is not enabled by v1.
+The browser secrets page returns metadata only; plaintext is never written to forum SQLite or returned by an API list/detail operation. Legacy storage does not support grants. For general access deploy matching Forum, runtime and credentiald images with the checkout overlay. Existing secrets stay private until explicitly enrolled. The operations network carries plaintext checkouts; keep it private to trusted services. See [general access](../services/credentiald/README.md#general-access).
 
 ## Git identity, signing, and SSH
 
