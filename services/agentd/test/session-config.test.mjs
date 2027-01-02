@@ -1,3 +1,4 @@
+import { SettingsManager } from "@earendil-works/pi-coding-agent";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -16,19 +17,18 @@ test("accepts only explicit boolean auto-compaction configuration", () => {
   );
 });
 
-test("applies a runtime override without invoking persistence setters", () => {
-  const calls = [];
-  const settingsManager = {
-    applyOverrides: (value) => calls.push(value),
-    setCompactionEnabled: () =>
-      assert.fail("must not persist the global setting"),
-  };
-
-  assert.equal(
-    applyAutoCompactionOverride(settingsManager, { auto_compact: true }),
-    true,
-  );
-  assert.deepEqual(calls, [{ compaction: { enabled: true } }]);
-  assert.equal(applyAutoCompactionOverride(settingsManager, {}), null);
-  assert.equal(calls.length, 1);
+test('explicit policies survive settings rebuilds without changing Pi budgets or shared defaults', async () => {
+  for (const enabled of [true, false]) {
+    const manager = SettingsManager.inMemory({ compaction: {
+      enabled: !enabled, modelOverrides: { 'fixture/model': { reserveTokens: 32000 } },
+    } });
+    applyAutoCompactionOverride(manager, { auto_compact: enabled });
+    assert.equal(applyAutoCompactionOverride(manager, {}), null);
+    await manager.reload();
+    const settings = manager.getCompactionSettings({ provider: 'fixture', id: 'model' });
+    assert.equal(settings.enabled, enabled);
+    assert.equal(settings.reserveTokens, 32000);
+    applyAutoCompactionOverride(manager, { auto_compact: !enabled });
+    assert.equal(manager.getCompactionEnabled(), !enabled);
+  }
 });

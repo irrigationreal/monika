@@ -7,10 +7,13 @@ export function requestedAutoCompaction(config = {}) {
   return value;
 }
 
-/** Apply a conversation-local override without calling Pi's persistence-writing setter. */
+/** Pin the policy on this conversation's manager, not its transient settings
+ * snapshot. Pi 1.6 rebuilds that snapshot during reload and settings saves.
+ * Both AgentSession.autoCompactionEnabled and getCompactionSettings(model)
+ * consult this getter; leave Pi's model-specific token budgets untouched. */
 export function applyAutoCompactionOverride(settingsManager, config = {}) {
   const enabled = requestedAutoCompaction(config);
   if (enabled === null) return null;
-  settingsManager.applyOverrides({ compaction: { enabled } });
+  settingsManager.getCompactionEnabled = () => enabled;
   return enabled;
 }

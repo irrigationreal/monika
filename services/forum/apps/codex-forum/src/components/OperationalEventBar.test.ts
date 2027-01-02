@@ -23,6 +23,21 @@ function event(overrides: Partial<TopicOperationalEventDto> = {}): TopicOperatio
 }
 
 describe('OperationalEventBar', () => {
+  it.each([
+    ['premature_length', true],
+    ['output_limit', false],
+  ] as const)('explains %s without assuming overflow', (category, recover) => {
+    render(OperationalEventBar, {
+      props: {
+        event: event({ summary: 'Response cut short.', detail: { category, autoCompact: false } }),
+        canRecover: true,
+      },
+    });
+    expect(screen.getByText('Response truncated')).toBeTruthy();
+    expect(screen.getByText(/Automatic compaction was disabled/)).toBeTruthy();
+    expect(Boolean(screen.queryByRole('button', { name: 'Compact and recover' }))).toBe(recover);
+  });
+
   it('keeps raw error detail collapsed and offers context recovery', async () => {
     const view = render(OperationalEventBar, { props: { event: event(), canRecover: true, recoverDisabled: false } });
 
@@ -40,7 +55,8 @@ describe('OperationalEventBar', () => {
           summary: 'Assistant response failed.',
           detail: {
             category: 'context_overflow',
-            error: 'Codex error: Your input exceeds the context window of this model. Please adjust your input and try again.',
+            error:
+              'Codex error: Your input exceeds the context window of this model. Please adjust your input and try again.',
           },
         }),
         canRecover: true,

@@ -254,7 +254,12 @@ operation. Canonical parent automatic compaction is an isolated topic policy app
 through agentd and never inherited by disposable children. When enabled, threshold
 compaction may occur between tool execution and the next assistant request in the
 same run. Agentd forwards compaction status without completing that run; only
-`agent_settled` permits final response projection.
+`agent_settled` permits final response projection. After SDK bootstrap, the
+per-conversation compaction getter pins explicit true and false across settings
+reloads without changing the global file or model token budgets. Cached opens
+reconcile explicit policy through the same activity gate as prompt configuration.
+A final unrecovered length stop emits `turn_error` after partial items, not a
+successful completion. Pi owns recovery; see [the Forum contract](../../docs/forum.md#durable-errors-and-compaction).
 
 ## Subagents
 

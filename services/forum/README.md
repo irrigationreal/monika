@@ -468,7 +468,9 @@ For full deployment guidance, see `docs/DEPLOYMENT.md`.
 - Canonical parent-session automatic compaction is a default-off, admin-controlled topic setting. The forum persists the
   policy and sends it to agentd; Pi performs native threshold and overflow-retry compaction. Automatic compaction
   creates maintenance events but never the manual recovery-checkpoint post. Direct Pi CLI and disposable child policies
-  remain independent. See `../../docs/forum.md`.
+  remain independent. Agentd restores the topic setting on cold and cached opens. Unrecovered generation limits appear
+  as operational errors, not extra posts. Live truncation details record whether automatic compaction was enabled;
+  early stops offer admins manual recovery. See `../../docs/forum.md`.
 
 ## Testing
 

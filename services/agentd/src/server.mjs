@@ -1108,7 +1108,7 @@ const forumCatalogRefresh = startModelCatalogRefresh(forumModelRuntimePromise, {
   },
 });
 
-async function applySessionConfig(conv, config = {}) {
+function reconcileAutoCompaction(conv, config) {
   const autoCompact = requestedAutoCompaction(config);
   if (
     autoCompact !== null &&
@@ -1131,10 +1131,13 @@ async function applySessionConfig(conv, config = {}) {
       throw new SessionConfigurationConflictError(
         "auto_compact cannot be changed while the conversation is active",
       );
-    applyAutoCompactionOverride(conv.runtime.services.settingsManager, {
-      auto_compact: autoCompact,
-    });
   }
+  // Even if the current global default happens to match, pin explicit intent.
+  applyAutoCompactionOverride(conv.runtime.services.settingsManager, config);
+}
+
+async function applySessionConfig(conv, config = {}) {
+  reconcileAutoCompaction(conv, config);
   const modelId = config.model ?? config.provider_model ?? null;
   const reasoning =
     config.reasoning ?? config.thinking ?? config.thinking_level ?? null;
@@ -1177,10 +1180,6 @@ async function createRuntime(cwd, sessionManager, opts = {}) {
       projectTrusted: true,
     });
     const autoCompact = requestedAutoCompaction(opts);
-    if (autoCompact !== null)
-      applyAutoCompactionOverride(settingsManager, {
-        auto_compact: autoCompact,
-      });
     const modelRuntime = await createModelRuntime();
     const services = await createAgentSessionServices({
       cwd: runtimeCwd,
@@ -1192,6 +1191,7 @@ async function createRuntime(cwd, sessionManager, opts = {}) {
         ...(opts.chatInstructions ? {appendSystemPrompt:[opts.chatInstructions]} : {}),
       },
     });
+    applyAutoCompactionOverride(services.settingsManager, { auto_compact: autoCompact });
     services.subagentLifecycle = subagentLifecycle;
     return {
       ...(await createAgentSessionFromServices({
@@ -1433,6 +1433,7 @@ async function openConversation(opts = {}) {
       if (!conversationIsActive(loaded) && branch.external_advance) {
         await closeConversation(loaded, 'external-session-advance');
       } else {
+        reconcileAutoCompaction(loaded, opts);
         await loaded.subagentLifecycle.recoverPendingFollowUps();
         return loaded;
       }
@@ -2459,6 +2460,10 @@ async function exportSession(sessionId) {
   const session = await findSession(sessionId);
   if (!session) return null;
 
+  // A snapshot can straddle settlement. Do not let historical sync mistake
+  // a pending native retry for a terminal length stop.
+  const inTurn = () => Boolean(loadedConversationForCanonicalSession(conversations.values(), session)?.current);
+  const startedInTurn = inTurn();
   const raw = await fs.readFile(session.path, "utf8");
   const entries = [];
   const parseErrors = [];
@@ -2479,6 +2484,7 @@ async function exportSession(sessionId) {
   return {
     session,
     entries,
+    turn_in_progress: startedInTurn || inTurn(),
     active_branch: activeBranchMetadata(session, entries),
     lineage: extractLineage(entries),
     message_provenance: extractMessageProvenance(entries),
@@ -3233,6 +3239,9 @@ const server = http.createServer(async (req, res) => {
       dispatchNotAccepted ? notAcceptedBody(body, { safeRetry: dispatchNotAccepted.safeRetry }) : body,
     );
     if (err instanceof SyntaxError) return errorJson(400, { error: 'bad_request', message: err.message });
+    if (err instanceof SessionConfigurationConflictError) {
+      return errorJson(409, { error: 'session_configuration_conflict', message: err.message });
+    }
     if (err instanceof SessionOwnershipConflict) {
       return errorJson(409, {
         error: "session_owned_by_cli",
