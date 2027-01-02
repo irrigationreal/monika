@@ -34,6 +34,7 @@ const state = useForumState();
 
 type AdminSection =
   | 'forums'
+  | 'chat'
   | 'personas'
   | 'skills'
   | 'users'
@@ -49,6 +50,7 @@ type AdminSection =
 
 const adminSections: readonly { id: AdminSection; label: string }[] = [
   { id: 'forums', label: 'Forums' },
+  { id: 'chat', label: 'Chat Settings' },
   { id: 'personas', label: 'Personas' },
   { id: 'skills', label: 'Skills' },
   { id: 'users', label: 'Users' },
@@ -233,6 +235,11 @@ const deletingInviteId = ref<string | null>(null);
 const adminForums = ref<AdminForumDto[]>([]);
 const loadingAdminForums = ref(false);
 const adminForumsError = ref('');
+const defaultChatForum = computed(() => adminForums.value.find((forum) => forum.chatContext?.fallback));
+const chatFallbackId = ref('');
+const chatFallbackSaving = ref(false);
+const chatFallbackSaved = ref(false);
+watch(defaultChatForum, (forum) => { chatFallbackId.value = forum?.id ?? ''; });
 // Create forum form
 const newPolicy = ref(emptyPolicy());
 const editPolicy = ref(emptyPolicy());
@@ -571,6 +578,11 @@ async function loadAdminSection(tab: AdminSection): Promise<void> {
     case 'forums':
       await Promise.all([loadForums(), loadAdminForums()]);
       break;
+    case 'chat':
+      chatFallbackId.value = defaultChatForum.value?.id ?? '';
+      chatFallbackSaved.value = false;
+      await loadAdminForums();
+      break;
     case 'personas': {
       await loadForums();
       const firstForum = forums.value[0];
@@ -640,6 +652,30 @@ async function loadAdminForums(): Promise<void> {
     adminForumsError.value = err instanceof Error ? err.message : 'Failed to load forums';
   } finally {
     loadingAdminForums.value = false;
+  }
+}
+
+async function saveChatFallback(): Promise<void> {
+  if (chatFallbackSaving.value || chatFallbackId.value === (defaultChatForum.value?.id ?? '')) return;
+  const selected = chatFallbackId.value
+    ? adminForums.value.find((forum) => forum.id === chatFallbackId.value && forum.status !== 'archived')
+    : defaultChatForum.value;
+  if (!selected) return;
+  chatFallbackSaving.value = true;
+  chatFallbackSaved.value = false;
+  adminForumsError.value = '';
+  try {
+    // When assigning a new fallback the server clears the old one atomically.
+    // Do not clear it first or change any other forum settings.
+    await api.updateAdminForum(selected.id, {
+      chatContext: { ...(selected.chatContext ?? emptyPolicy()), fallback: !!chatFallbackId.value }
+    });
+    await loadAdminForums();
+    chatFallbackSaved.value = !adminForumsError.value;
+  } catch (err) {
+    adminForumsError.value = err instanceof Error ? err.message : 'Failed to save default chat context';
+  } finally {
+    chatFallbackSaving.value = false;
   }
 }
 
@@ -2047,6 +2083,36 @@ onMounted(async () => {
         </router-link>
       </nav>
 
+      <div v-if="activeTab === 'chat'" class="vb-admin-section-panel">
+        <h3 class="vb-admin-section-title">Chat Settings</h3>
+        <div v-if="adminForumsError" class="vb-login-error" role="alert">{{ adminForumsError }}</div>
+        <div v-if="loadingAdminForums" class="vb-admin-loading">Loading forums...</div>
+        <form v-else class="vb-admin-mapping-form" @submit.prevent="saveChatFallback">
+          <div class="vb-form-row">
+            <label for="chatFallbackId">Default working context</label>
+            <select id="chatFallbackId" v-model="chatFallbackId" :disabled="chatFallbackSaving" @change="chatFallbackSaved = false">
+              <option value="">No default — require manual selection</option>
+              <template v-for="forum in adminForums" :key="forum.id">
+                <option v-if="forum.status !== 'archived' || forum.id === defaultChatForum?.id" :value="forum.id" :disabled="forum.status === 'archived'">
+                  {{ forum.name }}{{ forum.status === 'archived' ? ' (archived)' : '' }}{{ forum.visibility === 'admin' ? ' (admins only)' : '' }}
+                </option>
+              </template>
+            </select>
+            <p class="vb-form-hint">Used if chat cannot confidently match the message. Users can only open chats in forums they have access to.</p>
+          </div>
+          <p v-if="!defaultChatForum">No default is configured. Users must choose a forum when no context matches.</p>
+          <p v-else-if="defaultChatForum.status === 'archived'">The current default is archived and cannot be used. Choose an active forum.</p>
+          <p v-else-if="defaultChatForum.visibility === 'admin'">The current default is limited to admins. Other users must choose a forum when no context matches.</p>
+          <p v-if="chatFallbackSaved" role="status">Default working context saved.</p>
+          <div class="vb-modal-actions">
+            <router-link :to="adminSectionLocation('forums')">Manage forum keywords</router-link>
+            <button class="vb-btn" :disabled="chatFallbackSaving || chatFallbackId === (defaultChatForum?.id ?? '')">
+              {{ chatFallbackSaving ? 'Saving…' : 'Save default context' }}
+            </button>
+          </div>
+        </form>
+      </div>
+
       <!-- Forums Tab -->
       <div v-if="activeTab === 'forums'" class="vb-admin-section-panel">
         <h3 class="vb-admin-section-title">Forum Management</h3>
@@ -2079,7 +2145,10 @@ onMounted(async () => {
               </thead>
               <tbody>
                 <tr v-for="forum in adminForums" :key="forum.id">
-                  <td>{{ forum.name }}</td>
+                  <td>
+                    {{ forum.name }}
+                    <span v-if="forum.chatContext?.fallback" class="vb-user-kind vb-kind-admin">Default chat context</span>
+                  </td>
                   <td>{{ forum.parentForumId ? forumNameById.get(forum.parentForumId) ?? '—' : '—' }}</td>
                   <td>{{ forum.category || '—' }}</td>
                   <td>

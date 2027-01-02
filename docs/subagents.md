@@ -128,6 +128,16 @@ processing to preserve the result with honest attribution.
 
 ## Durable asynchronous lifecycle
 
+Temporary chats use the same durable launch gate without inventing forum IDs.
+Agentd binds a temporary origin to the canonical session header, JSONL path,
+run directory and an active Pi response turn. The package verifies the persisted
+mapping before starting a runner or workflow. Awaited and follow-up settlement
+checks the pre-adoption session path against the artifacts. Promotion cannot
+move the file with outstanding work. Forum origins still require turn, topic
+and post. A synchronous gate refusal records an instance-bound not-started
+status with no effects or delivery; missing or inconsistent evidence is not
+proof that a child never started.
+
 Forum-originated delegation is forced through agentd/package-owned persistent
 asynchronous lifecycle tracking at every nesting depth. Pi sessions and supervision stay local even when
 a child routes coding tools to a named SSH target.

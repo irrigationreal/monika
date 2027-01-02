@@ -26,6 +26,11 @@ export function registerTemporaryChatRoutes(
     const owner = user.identityId;
     if (input.action === 'list') {
       const result = TemporaryChatResponseSchema.parse(await client.temporaryChat({ action: 'list', owner }));
+      if (identity?.kind !== 'admin') {
+        delete result.tools;
+        delete result.trace;
+        delete result.traceGroup;
+      }
       if (result.chats)
         result.chats = result.chats.filter((chat) => {
           const forum = store.getForum(chat.forumId);
@@ -72,7 +77,11 @@ export function registerTemporaryChatRoutes(
       cwd: forum.cwd,
       instructions: forum.pre_prompt,
     });
-    if (identity?.kind !== 'admin') delete result.tools;
+    if (identity?.kind !== 'admin') {
+      delete result.tools;
+      delete result.trace;
+      delete result.traceGroup;
+    }
     if (result.sessionId && input.action === 'promote' && sync) {
       const synced = await sync.refreshSession(result.sessionId);
       const link = store.getPiSessionLinkByPiSessionId(result.sessionId);

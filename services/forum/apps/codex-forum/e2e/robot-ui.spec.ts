@@ -1373,7 +1373,7 @@ test.describe('Robot UI (mocked)', () => {
       'Robot Dashboard',
       'Analytics',
       'Secrets',
-      'Monika Chat',
+      'Chat',
       'Developers',
       'API Docs',
     ]);

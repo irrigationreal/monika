@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 
+import ChatActivity from '../components/ChatActivity.vue';
 import ChatComposer from '../components/ChatComposer.vue';
 import ChatSignal from '../components/ChatSignal.vue';
 import RenderedContent from '../components/RenderedContent.vue';
+import { useForumState } from '../composables/useForumState';
 import { useMarkdown } from '../composables/useMarkdown';
 import { useTemporaryChat } from '../composables/useTemporaryChat';
 
@@ -27,6 +29,8 @@ const {
   act,
   draft,
 } = useTemporaryChat(!!props.compact);
+const isAdmin = computed(() => state.currentUser.value?.kind === 'admin');
+const state = useForumState();
 const { renderContent } = useMarkdown();
 const forum = computed(() => contexts.value.find((f) => f.id === selected.value?.forumId));
 const log = ref<HTMLElement>(),
@@ -182,15 +186,16 @@ onUnmounted(() => {
         </div>
         <ChatSignal v-else :sending="!!busy" />
       </template>
-      <div v-if="active || current?.memoryEdits || current?.tools?.length || !follow" class="chat-row chat-activity">
-        <span v-if="active" role="status">● Monika is working…</span
-        ><span v-if="current?.memoryEdits">Memory updates: {{ current.memoryEdits }}</span>
-        <details v-if="current?.tools?.length">
-          <summary>Recent tools ({{ current.tools.length }})</summary>
-          {{ current.tools.join(' · ') }}
-        </details>
-        <button v-if="!follow" @click="bottom">Latest ↓</button>
-      </div>
+      <ChatActivity
+        v-if="current"
+        :key="id"
+        :snapshot="current"
+        :busy="busy"
+        :admin="isAdmin"
+        :follow="follow"
+        @latest="bottom"
+        @stop="act('stop')"
+      />
       <div v-if="error && !promoting" role="alert">
         {{ error }} <button :disabled="!!busy" @click="load">Reconnect</button>
       </div>
@@ -201,7 +206,13 @@ onUnmounted(() => {
         :draft="draft"
         :contexts="contexts"
         :fixed="selected?.forumId ?? ''"
-        :active="active"
+        :session="current"
+        :active="active && (!current?.activity || current.activity === 'responding')"
+        :blocked="
+          (active && current?.activity != null && current.activity !== 'responding') ||
+          current?.activity === 'stopping' ||
+          current?.activity === 'uncertain'
+        "
         :busy="busy"
         :compact="!!compact"
         @send="act('send', $event)"

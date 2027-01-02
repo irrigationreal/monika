@@ -15,6 +15,7 @@ import {
   pruneTerminalSubagentRuns,
   prioritizeLifecycleRuns,
   quarantineLifecycleRun,
+  resolveLegacyChatRefusal,
   resolvePendingSubagentDelivery,
   resolveSubagentEffects,
   scanActiveLifecycleRuns,
@@ -361,16 +362,17 @@ test('foreign-session result claims are rejected before causal attribution', asy
   assert.equal(accepted, false); assert.deepEqual(lifecycle.consumeCausalMetadata().resultClaims, []);
 });
 
-test('pending explicit follow_up recovery stays passive until open reconciliation and emits once', async (t) => {
+test('pending explicit path-bound follow_up recovery stays passive until open reconciliation and emits once', async (t) => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'agentd-follow-up-recover-')); t.after(() => rm(root, { recursive: true, force: true }));
   const resultsRoot = path.join(root, 'async-subagent-results'); const asyncDir = path.join(root, 'async-subagent-runs', 'follow-restart');
   await mkdir(resultsRoot, { recursive: true }); await mkdir(asyncDir, { recursive: true });
-  const identity = { lifecycleArtifactVersion: 5, runId: 'follow-restart', sessionId: 'parent-session', asyncDir, deliveryDisposition: 'follow_up' };
+  const conv = conversation();
+  const identity = { lifecycleArtifactVersion: 5, runId: 'follow-restart', sessionId: conv.sessionPath, asyncDir, deliveryDisposition: 'follow_up' };
   await writeFile(path.join(asyncDir, 'launch.json'), JSON.stringify({ ...identity, state: 'spawned', runnerProcessInstanceId: 'runner-follow-restart', registeredAt: 1 }));
   await writeFile(path.join(asyncDir, 'status.json'), JSON.stringify({ ...identity, state: 'complete', execution_state: 'terminal', outcome_state: 'succeeded', effects_state: 'none', delivery_state: 'pending', processTerminal: observedProof('follow-restart'), lastUpdate: 2 }));
   await writeFile(path.join(resultsRoot, 'follow-restart.json'), JSON.stringify({ ...identity, success: true, summary: 'recovered exact result' }));
-  const conv = conversation(); conv.session.sessionManager.appendCustomEntry(SUBAGENT_RUN_CUSTOM_TYPE, {
-    version: 2, runId: 'follow-restart', runKey: 'top:follow-restart', sessionId: 'parent-session', artifactSessionId: 'parent-session', asyncDir,
+  conv.session.sessionManager.appendCustomEntry(SUBAGENT_RUN_CUSTOM_TYPE, {
+    version: 2, runId: 'follow-restart', runKey: 'top:follow-restart', sessionId: 'parent-session', artifactSessionId: conv.sessionPath, asyncDir,
     deliveryDisposition: 'follow_up', deliveryState: 'pending', claimState: 'unclaimed', origin: { postId: 'post-1' }, startedAt: 1,
   });
   const lifecycle = new SubagentLifecycle({ lifecycleRoot: root, resultsRoot }); const bus = eventBus(); lifecycle.extension().factory({ events: bus });
@@ -866,4 +868,86 @@ test('automatic child-session pruning preserves every terminal session', async (
   await access(unavailable.sessionDir);
   await access(resumable.sessionDir);
   await access(statusResumable.sessionDir);
+});
+
+test('temporary chat maps only an active Pi turn with a canonical session identity', async () => {
+  const conv = conversation();
+  conv.temporaryChat = true;
+  const lifecycle = new SubagentLifecycle();
+  await lifecycle.attach(conv);
+  assert.equal(lifecycle.onStarted(start('before-turn')), false);
+  lifecycle.handleSessionEvent({ type: 'agent_start' });
+  assert.equal(lifecycle.onStarted(start('first-turn', { sessionId: conv.sessionPath })), true);
+  assert.equal(lifecycle.onStarted(start('foreign', { sessionId: '/another/session.jsonl' })), false);
+  lifecycle.handleSessionEvent({ type: 'agent_settled' });
+  assert.equal(lifecycle.onStarted(start('after-turn')), false);
+  lifecycle.handleSessionEvent({ type: 'agent_start' });
+  assert.equal(lifecycle.onStarted(start('follow-up')), true);
+  const mappings = conv.session.sessionManager.getBranch().filter((entry) => entry.customType === SUBAGENT_RUN_CUSTOM_TYPE);
+  assert.equal(mappings.length, 2);
+  assert.deepEqual(mappings[0].data.origin, { kind: 'temporary-chat', sessionId: conv.piSessionId, turnId: mappings[0].data.origin.turnId });
+  assert.match(mappings[0].data.origin.turnId, /^[a-f0-9-]{36}$/);
+  assert.notEqual(mappings[0].data.origin.turnId, mappings[1].data.origin.turnId);
+  assert.equal(mappings[0].data.originUtteranceId, null);
+  const reopened = new SubagentLifecycle();
+  await reopened.attach(conv);
+  assert.deepEqual(reopened.findRun('first-turn').origin, mappings[0].data.origin);
+});
+
+test('only a bound pre-spawn origin rejection settles effects and delivery without a child result', async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'agentd-origin-rejection-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  for (const id of ['single', 'workflow', 'wrong-instance', 'wrong-dir', 'spawned', 'no-proof']) {
+    const asyncDir = path.join(root, id);
+    await mkdir(asyncDir);
+    const mode = id === 'workflow' ? 'workflow' : 'single';
+    await writeLaunch(asyncDir, id, 'parent-session', { mode, deliveryDisposition: 'follow_up', state: id === 'spawned' ? 'spawned' : 'registered', ...(id === 'spawned' ? { pid: 9999 } : {}) });
+    if (id === 'no-proof') continue;
+    await writeFile(path.join(asyncDir, 'status.json'), JSON.stringify({
+      lifecycleArtifactVersion: 5, runId: id, sessionId: 'parent-session', asyncDir: id === 'wrong-dir' ? path.join(root, 'elsewhere') : asyncDir, mode,
+      deliveryDisposition: 'follow_up', execution_state: 'interrupted', outcome_state: 'failed', effects_state: 'none', delivery_state: 'settled', state: 'failed',
+      processTerminal: { version: 1, state: 'not-started', reason: 'host-origin-rejected', runId: id, runnerProcessInstanceId: id === 'wrong-instance' ? 'old-runner' : `runner-${id}` },
+      ...(id === 'workflow' ? { workflowChildren: { workflowRunId: id, workflowState: 'failed', inventoryComplete: true }, steps: [] } : {}),
+    }));
+  }
+  const { byId } = await scanLifecycleSnapshot({ lifecycleRoot: root, runtimeInstanceFile: null });
+  for (const id of ['single', 'workflow']) {
+    const run = byId.get(id);
+    assert.equal(run.blocking, false);
+    assert.equal(run.outcome_state, 'failed');
+    assert.equal(run.effects_state, 'none');
+    assert.equal(run.delivery_state, 'settled');
+  }
+  for (const id of ['wrong-instance', 'wrong-dir', 'spawned', 'no-proof']) {
+    const run = byId.get(id);
+    assert.equal(run.blocking, true, JSON.stringify(run));
+    assert.equal(run.delivery_state, 'unproven');
+  }
+});
+
+test('legacy chat quarantine requires the exact canonical gate refusal, matching instance and audit', async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'legacy-refusal-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const asyncDir = path.join(root, 'async-subagent-runs', 'legacy');
+  const sessionFile = path.join(root, '.temporary-chats', 'chat', 'parent.jsonl');
+  for (const dir of [asyncDir, path.dirname(sessionFile), path.join(root, 'async-subagent-results')]) await mkdir(dir, { recursive: true });
+  await writeLaunch(asyncDir, 'legacy', sessionFile, { state: 'registered', mode: 'single' });
+  const input = { root, sessionFile, runId: 'legacy', runnerProcessInstanceId: 'runner-legacy', entryId: 'result', reason: 'operator verified' };
+  const transcript = text => writeFile(sessionFile, [
+    {type:'session', id:'parent'},
+    {id:'call',message:{role:'assistant',content:[{type:'toolCall',name:'subagent',id:'tool'}]}},
+    {id:'mapping',parentId:'call',customType: SUBAGENT_RUN_CUSTOM_TYPE,data:{runId:'legacy',sessionId:'parent',asyncDir,artifactSessionId:sessionFile,origin:{turnId:null}}},
+    {id:'result',parentId:'mapping',message:{role:'toolResult',toolName:'subagent',isError:true,toolCallId:'tool',content:[{text}]}}
+  ].map(e=>JSON.stringify(e)).join('\n'));
+  const run = async () => (await scanLifecycleSnapshot({ lifecycleRoot:root, runtimeInstanceFile:path.join(root,'none') })).runs[0];
+  await transcript('failed');
+  await assert.rejects(resolveLegacyChatRefusal(input));
+  await transcript("Failed to start async run 'legacy': Host did not durably register this async launch with a valid turn/topic/post origin; child start, result claims, and delivery are refused until a new launch can be reconciled.");
+  await assert.rejects(resolveLegacyChatRefusal({...input, runnerProcessInstanceId:'other'}));
+  assert.equal((await run()).blocking,true);
+  await resolveLegacyChatRefusal(input);
+  assert.equal((await run()).delivery_state,'operator-resolved');
+  assert.equal((await run()).execution_state,'quarantined');
+  await rm(path.join(root,'operator-resolutions.jsonl'));
+  assert.equal((await run()).blocking,true);
 });

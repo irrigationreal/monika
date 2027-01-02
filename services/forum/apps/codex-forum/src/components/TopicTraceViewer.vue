@@ -4,7 +4,7 @@
     :class="{ 'vb-topic-trace--preview': preview }"
     :aria-label="preview ? 'Live trace preview' : 'Trace'"
   >
-    <div v-if="preview" class="vb-trace-preview-header">
+    <div v-if="preview && !chatTools" class="vb-trace-preview-header">
       <div>
         <strong>Trace</strong>
         <span v-if="renderGroups.length > 0" class="vb-spinner vb-spinner-dark" aria-hidden="true"></span>
@@ -18,8 +18,14 @@
       </div>
     </div>
 
-    <div v-else class="vb-trace-controls">
-      <button class="vb-small-btn" type="button" :aria-pressed="showReasoning" @click="showReasoning = !showReasoning">
+    <div v-else-if="!preview" class="vb-trace-controls">
+      <button
+        class="vb-small-btn"
+        type="button"
+        v-if="!chatTools"
+        :aria-pressed="showReasoning"
+        @click="showReasoning = !showReasoning"
+      >
         Reasoning: {{ showReasoning ? 'On' : 'Off' }}
       </button>
       <button class="vb-small-btn" type="button" :aria-label="traceDirectionLabel" @click="toggleTraceDirection">
@@ -28,6 +34,7 @@
       <button
         class="vb-small-btn"
         type="button"
+        v-if="!chatTools"
         :disabled="state.adminEnrichmentLoading.value"
         @click="state.loadAdminEnrichment()"
       >
@@ -36,14 +43,14 @@
     </div>
 
     <div
-      v-if="!preview && state.adminEnrichmentLoading.value && traceGroups.length === 0"
+      v-if="!chatTools && !preview && state.adminEnrichmentLoading.value && traceGroups.length === 0"
       class="vb-empty"
       role="status"
     >
       Loading Trace…
     </div>
     <div
-      v-else-if="!preview && state.adminEnrichmentError.value && traceGroups.length === 0"
+      v-else-if="!chatTools && !preview && state.adminEnrichmentError.value && traceGroups.length === 0"
       class="vb-empty"
       role="alert"
     >
@@ -119,6 +126,11 @@
             </span>
           </button>
           <div v-if="toolExpanded(card.tool.id)" class="vb-tool-details">
+            <div v-if="chatTools" class="vb-tool-block">
+              {{ state.formatDate(card.tool.startedAt) }} ·
+              {{ card.tool.finishedAt ? (card.tool.exitCode ? 'Failed' : 'Completed') : 'Running' }} · Inputs and
+              outputs withheld
+            </div>
             <div v-if="toolMini(card.tool).input" class="vb-tool-block">
               <div class="vb-tool-block-title">Input</div>
               <pre class="vb-tool-pre">{{ toolMini(card.tool).input }}</pre>
@@ -155,14 +167,14 @@
       Showing the latest {{ previewCardLimit }} trace entries.
     </div>
     <div
-      v-if="!preview && state.adminEnrichmentLoading.value && traceGroups.length > 0"
+      v-if="!chatTools && !preview && state.adminEnrichmentLoading.value && traceGroups.length > 0"
       class="vb-tool-hint"
       role="status"
     >
       Refreshing Trace…
     </div>
     <div
-      v-if="!preview && state.adminEnrichmentError.value && traceGroups.length > 0"
+      v-if="!chatTools && !preview && state.adminEnrichmentError.value && traceGroups.length > 0"
       class="vb-tool-hint"
       role="alert"
     >
@@ -186,6 +198,8 @@ import type { UnifiedTraceItem } from '../lib/unifiedTrace';
 
 const props = withDefaults(
   defineProps<{
+    /** Chat supplies a separate bounded projection, never the selected topic's state. */
+    chatTools?: ToolRunDto[];
     preview?: boolean;
     previewCardLimit?: number;
     stopDisabled?: boolean;
@@ -286,6 +300,17 @@ function cardsForItems(groupId: string, items: UnifiedTraceItem[], live: boolean
 // A turn can have tools without a plan (or a parent post). Only tool starts
 // observed in this turn or identified by its snapshot belong to this group.
 const activeGroup = computed(() => {
+  if (props.chatTools) {
+    const tools = props.chatTools;
+    const id = 'chat';
+    const items = buildPersistedTraceItems({ tools: [...tools].reverse() });
+    return {
+      id,
+      latestAt: tools.at(-1)?.startedAt ?? '',
+      cards: cardsForItems(id, items, false, tools),
+      toolIds: new Set<string>(),
+    };
+  }
   const robot = state.robotState.value;
   const trace = robot?.activeTrace;
   if (!trace || state.interruptedTrace.value) return null;
@@ -309,6 +334,7 @@ const activeGroup = computed(() => {
 });
 
 const traceGroups = computed<TraceGroup[]>(() => {
+  if (props.chatTools) return activeGroup.value ? [activeGroup.value] : [];
   const planById = new Map<string, TracePlan>();
   for (const plan of state.topicTrace.value?.plans ?? []) planById.set(plan.id, plan);
   const currentPlan = state.robotState.value?.currentPlan ?? null;

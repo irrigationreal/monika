@@ -102,9 +102,11 @@ export function temporaryChats({ root, runtime, days = 7, now = Date.now }) {
         const title = await runtime.title(runtime.messages(file)).catch(() => '');
         return { title: title || record.preview.split('\n')[0] };
       }
+      let cancellation;
       if (action === 'stop') {
-        const result = await runtime.stop(record, file);
-        if (!result.ok) return { error: result.message };
+        cancellation = await runtime.stop(record, file);
+        record.cancellation = cancellation.state;
+        await write(dir, record);
       }
       if (action === 'promote') {
         if (active) return { error: 'Wait for the current response to finish.' };
@@ -131,8 +133,17 @@ export function temporaryChats({ root, runtime, days = 7, now = Date.now }) {
         record.updated = now();
         await write(dir, record);
         await runtime.send(file, record, body);
+        if (record.cancellation) {
+          delete record.cancellation;
+          await write(dir, record);
+        }
       }
-      return { chat: summary(record), ...runtime.snapshot(file, record) };
+      const snapshot = await runtime.snapshot(file, record, cancellation);
+      if (record.cancellation && snapshot.activity === 'stopped' && record.cancellation !== 'stopped') {
+        record.cancellation = 'stopped';
+        await write(dir, record);
+      }
+      return { chat: summary(record), ...snapshot };
     } finally {
       locks.delete(id);
     }

@@ -42,6 +42,27 @@ export const TemporaryChatResponseSchema = z.object({
   chats: z.array(summary).optional(),
   chat: summary.optional(),
   deleted: z.boolean().optional(),
+  activity: z
+    .enum(['idle', 'responding', 'compacting', 'background', 'stopping', 'uncertain', 'stopped', 'failed'])
+    .optional(),
+  autoCompact: z.boolean().optional(),
+  model: z.string().optional(),
+  reasoning: z.string().optional(),
+  contextPercent: z.number().optional(),
+  traceGroup: z.string().nullable().optional(),
+  trace: z
+    .array(
+      z.object({
+        id: z.string(),
+        tool: z.string(),
+        group: z.string().nullable(),
+        startedAt: z.string(),
+        finishedAt: z.string().optional(),
+        exitCode: z.number().optional(),
+      })
+    )
+    .max(64)
+    .optional(),
   failure: z.boolean().optional(),
   messages: z
     .array(
