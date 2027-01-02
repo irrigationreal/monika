@@ -97,6 +97,10 @@ agentd, forum, or integration-contract files change.
 
 ## pi-subagents candidate preparation
 
+The image build runs the patched tool description, activation and skill policy
+unit tests. Runtime smoke checks the installed [delegation policy](../docs/subagents.md#discretionary-delegation)
+so upgrading the patch cannot silently drop user or project opt-outs.
+
 The image installs the reviewed 0.89.1 package. Its offline source preparation
 harness remains available independently of installation:
 
