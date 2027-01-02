@@ -116,7 +116,7 @@ index 150e8cf..8909396 100644
  
  function expandTilde(p: string): string {
 diff --git a/src/extension/index.ts b/src/extension/index.ts
-index ffe0cda..ea6411f 100644
+index ffe0cda..2a1d545 100644
 --- a/src/extension/index.ts
 +++ b/src/extension/index.ts
 @@ -57,6 +57,7 @@ import { recordedPromptSection, registerPinnedTool, setDeclarationPinning } from
@@ -148,7 +148,7 @@ index ffe0cda..ea6411f 100644
  }
  
  function expandTilde(p: string): string {
-@@ -282,7 +285,9 @@ export default function registerSubagentExtension(pi: ExtensionAPI): void {
+@@ -282,10 +285,13 @@ export default function registerSubagentExtension(pi: ExtensionAPI): void {
  
  	DIRS.results = ensureAccessibleDir(DIRS.results);
  	DIRS.async = ensureAccessibleDir(DIRS.async);
@@ -158,8 +158,13 @@ index ffe0cda..ea6411f 100644
 +	if (!hostOwnsArtifactRetention()) cleanupOldChainDirs();
  
  	const config = loadConfig();
- 	setDeclarationPinning(pi, config.pinToolDeclarations !== false);
-@@ -300,7 +305,9 @@ export default function registerSubagentExtension(pi: ExtensionAPI): void {
+-	setDeclarationPinning(pi, config.pinToolDeclarations !== false);
++	// Forum sessions must not retain old declarations that promise native wake/auto-drain.
++	setDeclarationPinning(pi, !hostOwnsResultDelivery() && config.pinToolDeclarations !== false);
+ 	const waitToolConfig = resolveWaitToolConfig(config.waitTool);
+ 	setWaitToolName(waitToolConfig.name ?? DEFAULT_WAIT_TOOL_NAME);
+ 	const asyncByDefault = resolveAsyncByDefault(config);
+@@ -300,7 +306,9 @@ export default function registerSubagentExtension(pi: ExtensionAPI): void {
  	const summaryInlineToolDisplay = config.inlineToolDisplay === "summary";
  	const tempArtifactsDir = getArtifactsDir(null);
  	const artifactCleanupDays = config.artifactConfig?.cleanupDays ?? DEFAULT_ARTIFACT_CONFIG.cleanupDays;
@@ -170,7 +175,7 @@ index ffe0cda..ea6411f 100644
  	let resultIndexCleanupTimer: ReturnType<typeof setTimeout> | undefined;
  
  	const state: SubagentState = {
-@@ -519,6 +526,12 @@ export default function registerSubagentExtension(pi: ExtensionAPI): void {
+@@ -519,6 +527,12 @@ export default function registerSubagentExtension(pi: ExtensionAPI): void {
  	const asyncRetentionAbort = new AbortController();
  	let asyncRetentionTimer: ReturnType<typeof setTimeout> | undefined;
  	const startSessionMaintenance = () => {
@@ -183,7 +188,7 @@ index ffe0cda..ea6411f 100644
  		if (!resultIndexCleanupTimer) {
  			resultIndexCleanupTimer = setTimeout(() => {
  				try {
-@@ -830,7 +843,7 @@ export default function registerSubagentExtension(pi: ExtensionAPI): void {
+@@ -830,7 +844,7 @@ export default function registerSubagentExtension(pi: ExtensionAPI): void {
  			// finished results to Pi now; Pi runs the queued completion turn after agent_end.
  			// A failed drain rejects without this step so its deadline stays exact.
  			// The parent ended its turn to wait for the wake, so the drain lasts as long as a run may.
@@ -192,7 +197,7 @@ index ffe0cda..ea6411f 100644
  		} finally {
  			// Deliver notices after a failed drain without suppressing its rejection.
  			const ownerSessionId = state.currentSessionId;
-@@ -930,6 +943,7 @@ export default function registerSubagentExtension(pi: ExtensionAPI): void {
+@@ -930,6 +944,7 @@ export default function registerSubagentExtension(pi: ExtensionAPI): void {
  	});
  
  	const cleanupSessionArtifacts = (ctx: ExtensionContext) => {
@@ -200,7 +205,7 @@ index ffe0cda..ea6411f 100644
  		try {
  			const sessionFile = ctx.sessionManager.getSessionFile();
  			if (sessionFile) {
-@@ -1029,7 +1043,7 @@ export default function registerSubagentExtension(pi: ExtensionAPI): void {
+@@ -1029,7 +1044,7 @@ export default function registerSubagentExtension(pi: ExtensionAPI): void {
  		// Launches an earlier session start of this runtime planned and has not started belong to that session.
  		cancelPendingWorkflowAutoResumes((entry) => entry.owner === autoResumeOwner);
  		// Not in a one-shot print run: its turn would then wait on the resumed workflow at settle.
@@ -209,7 +214,7 @@ index ffe0cda..ea6411f 100644
  			for (const entry of planWorkflowAutoResumes({ asyncDirRoot: DIRS.async, currentSessionId: state.currentSessionId, now: Date.now(), owner: autoResumeOwner })) {
  				void launchWorkflowAutoResume(entry, ctx);
  			}
-@@ -1048,7 +1062,9 @@ export default function registerSubagentExtension(pi: ExtensionAPI): void {
+@@ -1048,7 +1063,9 @@ export default function registerSubagentExtension(pi: ExtensionAPI): void {
  		startResultWatcher();
  		logSlowPhase(state, "result-watcher-start", phaseStartedAt);
  		phaseStartedAt = Date.now();
@@ -220,7 +225,7 @@ index ffe0cda..ea6411f 100644
  		logSlowPhase(state, "result-prime", phaseStartedAt);
  		fleetStatus?.setContext(ctx);
  	};
-@@ -1247,7 +1263,7 @@ export default function registerSubagentExtension(pi: ExtensionAPI): void {
+@@ -1247,7 +1264,7 @@ export default function registerSubagentExtension(pi: ExtensionAPI): void {
  
  	pi.on("session_start", (event, ctx) => {
  		parentWake.bindSession(ctx);
@@ -229,7 +234,7 @@ index ffe0cda..ea6411f 100644
  		installRuntime(ctx);
  		startSessionMaintenance();
  		scheduleModulePreload();
-@@ -1274,7 +1290,7 @@ export default function registerSubagentExtension(pi: ExtensionAPI): void {
+@@ -1274,7 +1291,7 @@ export default function registerSubagentExtension(pi: ExtensionAPI): void {
  		});
  		programStatus.sessionStarted({ hasUI: ctx.hasUI === true, mode: ctx.mode });
  		rpcBridge.emitReady(ctx);
@@ -393,7 +398,7 @@ index cace862..0fada7c 100644
  			registerParentTools();
  			poll();
 diff --git a/src/runs/background/async-execution.ts b/src/runs/background/async-execution.ts
-index b6ca691..07cae02 100644
+index b6ca691..8ccf404 100644
 --- a/src/runs/background/async-execution.ts
 +++ b/src/runs/background/async-execution.ts
 @@ -18,7 +18,7 @@ import { assertClaudeCodeModelScope, isClaudeCodeAdapterId, resolveClaudeCodeOve
@@ -441,7 +446,25 @@ index b6ca691..07cae02 100644
  	chain: ChainStep[];
  	task?: string;
  	attachRoot?: ImportedAsyncRoot & { agent: string; outputName?: string; label?: string };
-@@ -701,7 +709,7 @@ export function emitProcessTerminalEvent(ctx: AsyncExecutionContext, proof: unkn
+@@ -427,7 +435,16 @@ export type AsyncRunnerStepBuildResult =
+ 	}
+ 	| { error: string };
+ 
+-export function formatAsyncStartedMessage(headline: string, interactive: boolean): string {
++export function formatAsyncStartedMessage(headline: string, interactive: boolean, runId: string, disposition?: DeliveryDisposition): string {
++	if (hostOwnsResultDelivery()) {
++		const delivery = resolveDeliveryDisposition(disposition);
++		const guidance = delivery === "awaited"
++			? `Before concluding, call blocking ${waitToolName()}({ id: ${JSON.stringify(runId)} }) and synthesize the result. This run will not wake you automatically.`
++			: delivery === "follow_up"
++				? "This run can wake the live parent in a separate continuation. A restart does not automatically replay it."
++				: "This run retains its result without waking the parent.";
++		return [headline, "", `Execution: asynchronous. Delivery: ${delivery}.`, guidance].join("\n");
++	}
+ 	const guidance = interactive
+ 		? [
+ 			`Detached. Return control now: native completion wakes you, so do not sleep, poll, or call ${waitToolName()} for it.`,
+@@ -701,7 +718,7 @@ export function emitProcessTerminalEvent(ctx: AsyncExecutionContext, proof: unkn
  	}
  }
  
@@ -450,7 +473,7 @@ index b6ca691..07cae02 100644
  	const cwdError = preflightLaunchCwd(requestedCwd, cwd);
  	if (cwdError) return { error: cwdError };
  	if (launchParentSessionId !== undefined && (!launchParentSessionId || launchParentSessionId.trim() !== launchParentSessionId)) {
-@@ -738,7 +746,8 @@ function spawnRunner(cfg: object, suffix: string, cwd: string, initialStatus: Om
+@@ -738,7 +755,8 @@ function spawnRunner(cfg: object, suffix: string, cwd: string, initialStatus: Om
  
  	fs.mkdirSync(TEMP_ROOT_DIR, { recursive: true });
  	const cfgPath = getAsyncConfigPath(suffix);
@@ -460,7 +483,7 @@ index b6ca691..07cae02 100644
  	const hasRevivalLease = typeof (cfg as { revivalLease?: unknown }).revivalLease === "object";
  	const launchBarrierToken = hasRevivalLease ? undefined : runnerProcessInstanceId;
  	// A broker launcher may start the runner outside its own process, even under another kernel, so the
-@@ -747,6 +756,32 @@ function spawnRunner(cfg: object, suffix: string, cwd: string, initialStatus: Om
+@@ -747,6 +765,32 @@ function spawnRunner(cfg: object, suffix: string, cwd: string, initialStatus: Om
  	const launcher = (cfg as { launcher?: RunnerLauncher }).launcher;
  	const bootId = launcher ? undefined : currentBootId();
  	const launchConfig = { ...cfg, runnerProcessInstanceId, ...(launchBarrierToken ? { launchBarrierToken } : {}), ...(bootId ? { bootId } : {}), ...(waitToolName() !== DEFAULT_WAIT_TOOL_NAME ? { waitToolName: waitToolName() } : {}) };
@@ -493,7 +516,7 @@ index b6ca691..07cae02 100644
  	writePrivateAtomicJson(cfgPath, launchConfig);
  	const command = binaryHost ?? nodeExecutable;
  	const launchForStartup = launchConfig as typeof launchConfig & { asyncDir?: unknown; id?: unknown; sessionId?: unknown; completionOwnerId?: unknown; revivalLease?: unknown };
-@@ -828,6 +863,22 @@ function spawnRunner(cfg: object, suffix: string, cwd: string, initialStatus: Om
+@@ -828,6 +872,22 @@ function spawnRunner(cfg: object, suffix: string, cwd: string, initialStatus: Om
  		});
  		let observedProcessExit: { exitCode: number | null; signal: NodeJS.Signals | null } | undefined;
  		proc.once("exit", (exitCode, signal) => { observedProcessExit = { exitCode, signal }; });
@@ -516,7 +539,7 @@ index b6ca691..07cae02 100644
  		const processClosed = new Promise<{ exitCode: number | null; signal: NodeJS.Signals | null }>((resolve) => {
  			proc.once("close", (exitCode, signal) => {
  				observedProcessExit ??= { exitCode, signal };
-@@ -1111,6 +1162,14 @@ export function buildAsyncRunnerSteps(id: string, params: AsyncRunnerStepBuildPa
+@@ -1111,6 +1171,14 @@ export function buildAsyncRunnerSteps(id: string, params: AsyncRunnerStepBuildPa
  		const requestedMachine = s.machine ?? launchMachine ?? a.machine;
  		const externalRunner = a.runner?.type === "external-cli" || a.runner?.type === "external-job";
  		const externalRunnerType = a.runner?.type;
@@ -531,7 +554,7 @@ index b6ca691..07cae02 100644
  		const machineUnsupported = formatHerdrMachineRunnerUnsupported({ machine: requestedMachine, agentName: a.name, runnerType: a.runner?.type, adapter: a.runner?.type === "external-cli" ? a.runner.adapter : undefined, worktree: s.worktree });
  		if (machineUnsupported) throw new AsyncStartValidationError(machineUnsupported);
  		const launcherError = runnerLauncherPlacementError(a, requestedMachine);
-@@ -1293,6 +1352,7 @@ export function buildAsyncRunnerSteps(id: string, params: AsyncRunnerStepBuildPa
+@@ -1293,6 +1361,7 @@ export function buildAsyncRunnerSteps(id: string, params: AsyncRunnerStepBuildPa
  			throw new AsyncStartValidationError(`Agent '${a.name}' uses runner.type='${externalRunnerType}', which cannot enforce native Pi child permission rules.`);
  		}
  		return {
@@ -539,7 +562,7 @@ index b6ca691..07cae02 100644
  			parentSessionId: launchParentSessionId,
  			...(ctx.parentSessionFile ? { parentSessionFile: ctx.parentSessionFile } : {}),
  			permissionRules,
-@@ -1508,6 +1568,10 @@ export function executeAsyncChain(
+@@ -1508,6 +1577,10 @@ export function executeAsyncChain(
  	id: string,
  	params: AsyncChainParams,
  ): AsyncExecutionResult | Promise<AsyncExecutionResult> {
@@ -550,7 +573,7 @@ index b6ca691..07cae02 100644
  	const {
  		chain,
  		agents,
-@@ -1628,11 +1692,17 @@ export function executeAsyncChain(
+@@ -1628,11 +1701,17 @@ export function executeAsyncChain(
  		}
  		return "agent" in step ? [childIntercomTarget(step.agent, childTargetIndex++)] : [undefined];
  	}) : undefined;
@@ -571,7 +594,7 @@ index b6ca691..07cae02 100644
  	const initialParallelGroups: AsyncParallelGroupStatus[] = [];
  	let initialFlatIndex = 0;
  	for (let stepIndex = 0; stepIndex < eventChain.length; stepIndex++) {
-@@ -1656,6 +1726,7 @@ export function executeAsyncChain(
+@@ -1656,6 +1735,7 @@ export function executeAsyncChain(
  		spawnResultOrPromise = spawnRunner(
  			{
  				id,
@@ -579,7 +602,7 @@ index b6ca691..07cae02 100644
  				steps,
  				resultPath: inheritedNestedRoute ? nestedResultsPath(inheritedNestedRoute.rootRunId, id) : resultFilePath(DIRS.results, id),
  				cwd: runnerCwd,
-@@ -1707,7 +1778,9 @@ export function executeAsyncChain(
+@@ -1707,7 +1787,9 @@ export function executeAsyncChain(
  			runnerCwd,
  			{
  				lifecycleArtifactVersion: SUBAGENT_LIFECYCLE_ARTIFACT_VERSION,
@@ -589,7 +612,7 @@ index b6ca691..07cae02 100644
  				...(ctx.currentSessionId ? { sessionId: ctx.currentSessionId } : {}),
  				...(initialCompletionOwnerId ? { completionOwnerId: initialCompletionOwnerId } : {}),
  				completionOwnerProcess,
-@@ -1725,6 +1798,16 @@ export function executeAsyncChain(
+@@ -1725,6 +1807,16 @@ export function executeAsyncChain(
  			launchParentSessionId,
  			(proof) => emitProcessTerminalEvent(ctx, proof),
  			(runnerProcessInstanceId) => params.activeAsyncCapacity?.markStarted(runnerProcessInstanceId),
@@ -606,7 +629,7 @@ index b6ca691..07cae02 100644
  		);
  	} catch (error) {
  		params.activeAsyncCapacity?.rollback();
-@@ -1817,7 +1900,8 @@ export function executeAsyncChain(
+@@ -1817,7 +1909,8 @@ export function executeAsyncChain(
  			}
  		}
  		ctx.pi.events.emit(SUBAGENT_ASYNC_STARTED_EVENT, {
@@ -616,16 +639,18 @@ index b6ca691..07cae02 100644
  			id,
  			pid: spawnResult.pid,
  			sessionId: ctx.currentSessionId,
-@@ -1853,7 +1937,7 @@ export function executeAsyncChain(
+@@ -1852,8 +1945,8 @@ export function executeAsyncChain(
+ 		.join(" -> ");
  
  	return {
- 		content: [{ type: "text", text: formatAsyncStartedMessage(`Async ${resultMode}: ${chainDesc} [${id}]`, ctx.interactive === true) }],
+-		content: [{ type: "text", text: formatAsyncStartedMessage(`Async ${resultMode}: ${chainDesc} [${id}]`, ctx.interactive === true) }],
 -		details: { mode: resultMode, runId: id, results: [], asyncId: id, asyncDir, workflowGraph, ...(capabilityCeiling ? { capabilityCeiling } : {}), ...(params.parentWorkflowRunId ? { parentWorkflowRunId: params.parentWorkflowRunId } : {}), ...(params.workflowKey ? { workflowKey: params.workflowKey } : {}), ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs, deadlineAt } : {}), ...(params.toolBudget ? { toolBudget: params.toolBudget } : {}), ...(initialUsageBudget ? { usageBudget: initialUsageBudget } : {}) },
++		content: [{ type: "text", text: formatAsyncStartedMessage(`Async ${resultMode}: ${chainDesc} [${id}]`, ctx.interactive === true, id, deliveryDisposition) }],
 +		details: { mode: resultMode, runId: id, deliveryDisposition, results: [], asyncId: id, asyncDir, workflowGraph, ...(capabilityCeiling ? { capabilityCeiling } : {}), ...(params.parentWorkflowRunId ? { parentWorkflowRunId: params.parentWorkflowRunId } : {}), ...(params.workflowKey ? { workflowKey: params.workflowKey } : {}), ...(params.timeoutMs !== undefined ? { timeoutMs: params.timeoutMs, deadlineAt } : {}), ...(params.toolBudget ? { toolBudget: params.toolBudget } : {}), ...(initialUsageBudget ? { usageBudget: initialUsageBudget } : {}) },
  	};
  	};
  	return spawnResultOrPromise instanceof Promise ? spawnResultOrPromise.then(finishSpawnResult) : finishSpawnResult(spawnResultOrPromise);
-@@ -1867,6 +1951,10 @@ export function executeAsyncSingle(
+@@ -1867,6 +1960,10 @@ export function executeAsyncSingle(
  	id: string,
  	params: AsyncSingleParams,
  ): AsyncExecutionResult | Promise<AsyncExecutionResult> {
@@ -636,7 +661,7 @@ index b6ca691..07cae02 100644
  	const {
  		agent,
  		ctx,
-@@ -1934,6 +2022,18 @@ export function executeAsyncSingle(
+@@ -1934,6 +2031,18 @@ export function executeAsyncSingle(
  	}
  	const runnerCwd = resolveChildCwd(ctx.cwd, cwd);
  	const requestedMachine = params.machine ?? agentConfig.machine;
@@ -655,7 +680,7 @@ index b6ca691..07cae02 100644
  	const machineUnsupported = formatHerdrMachineRunnerUnsupported({ machine: requestedMachine, agentName: agentConfig.name, runnerType: agentConfig.runner?.type, adapter: agentConfig.runner?.type === "external-cli" ? agentConfig.runner.adapter : undefined, worktree: params.worktree });
  	if (machineUnsupported) return formatAsyncStartError("single", machineUnsupported);
  	// Refuse before the runner starts; the placed launch would refuse only after the run exists.
-@@ -2151,6 +2251,9 @@ export function executeAsyncSingle(
+@@ -2151,6 +2260,9 @@ export function executeAsyncSingle(
  	const launchThinking = resolveEffectiveThinking(selectedModel, effectiveThinking);
  	const { definitionDigest, launchContractDigest } = resolveLaunchBinding({
  		agent: agentConfig,
@@ -665,7 +690,7 @@ index b6ca691..07cae02 100644
  		task,
  		model: selectedModel,
  		...(fast !== undefined ? { fast } : {}),
-@@ -2179,6 +2282,8 @@ export function executeAsyncSingle(
+@@ -2179,6 +2291,8 @@ export function executeAsyncSingle(
  		version: 1,
  		...(lane ? { lane } : {}),
  		launchContractDigest,
@@ -674,7 +699,7 @@ index b6ca691..07cae02 100644
  		...(extensionBindings ? { extensionBindings } : {}),
  		...(requiredExtensions.length > 0 ? { requiredExtensions } : {}),
  		runFanoutBudget,
-@@ -2252,9 +2357,11 @@ export function executeAsyncSingle(
+@@ -2252,9 +2366,11 @@ export function executeAsyncSingle(
  		spawnResultOrPromise = spawnRunner(
  			{
  				id,
@@ -686,7 +711,7 @@ index b6ca691..07cae02 100644
  						parentSessionId: launchParentSessionId,
  						...(ctx.parentSessionFile ? { parentSessionFile: ctx.parentSessionFile } : {}),
  						permissionRules,
-@@ -2373,7 +2480,9 @@ export function executeAsyncSingle(
+@@ -2373,7 +2489,9 @@ export function executeAsyncSingle(
  			runnerCwd,
  			{
  				lifecycleArtifactVersion: SUBAGENT_LIFECYCLE_ARTIFACT_VERSION,
@@ -696,7 +721,7 @@ index b6ca691..07cae02 100644
  				...(ctx.currentSessionId ? { sessionId: ctx.currentSessionId } : {}),
  				...(initialCompletionOwnerId ? { completionOwnerId: initialCompletionOwnerId } : {}),
  				completionOwnerProcess,
-@@ -2386,13 +2495,21 @@ export function executeAsyncSingle(
+@@ -2386,13 +2504,21 @@ export function executeAsyncSingle(
  				chainStepCount: 1,
  				...(lane ? { lane } : {}),
  				...(launcher ? { launcher } : {}),
@@ -719,7 +744,7 @@ index b6ca691..07cae02 100644
  		);
  	} catch (error) {
  		params.activeAsyncCapacity?.rollback();
-@@ -2449,7 +2566,8 @@ export function executeAsyncSingle(
+@@ -2449,7 +2575,8 @@ export function executeAsyncSingle(
  			}
  		}
  		ctx.pi.events.emit(SUBAGENT_ASYNC_STARTED_EVENT, {
@@ -729,11 +754,13 @@ index b6ca691..07cae02 100644
  			id,
  			pid: spawnResult.pid,
  			sessionId: ctx.currentSessionId,
-@@ -2475,7 +2593,7 @@ export function executeAsyncSingle(
+@@ -2474,8 +2601,8 @@ export function executeAsyncSingle(
+ 	}
  
  	return {
- 		content: [{ type: "text", text: formatAsyncStartedMessage(`Async: ${agent} [${id}]`, ctx.interactive === true) }],
+-		content: [{ type: "text", text: formatAsyncStartedMessage(`Async: ${agent} [${id}]`, ctx.interactive === true) }],
 -		details: { mode: "single", runId: id, ...(params.toolCallId ? { toolCallId: params.toolCallId } : {}), results: [], asyncId: id, asyncDir, launchContractDigest, launchResolvedExtensions, ...(capabilityCeiling ? { capabilityCeiling } : {}), ...(params.context ? { context: params.context } : {}), ...(timeoutMs !== undefined ? { timeoutMs, deadlineAt } : {}), ...(params.toolBudget ? { toolBudget: resolvedToolBudget.budget ?? params.toolBudget } : {}), ...(initialUsageBudget ? { usageBudget: initialUsageBudget } : {}) } as Details,
++		content: [{ type: "text", text: formatAsyncStartedMessage(`Async: ${agent} [${id}]`, ctx.interactive === true, id, deliveryDisposition) }],
 +		details: { mode: "single", runId: id, deliveryDisposition, ...(params.toolCallId ? { toolCallId: params.toolCallId } : {}), results: [], asyncId: id, asyncDir, launchContractDigest, launchResolvedExtensions, ...(capabilityCeiling ? { capabilityCeiling } : {}), ...(params.context ? { context: params.context } : {}), ...(timeoutMs !== undefined ? { timeoutMs, deadlineAt } : {}), ...(params.toolBudget ? { toolBudget: resolvedToolBudget.budget ?? params.toolBudget } : {}), ...(initialUsageBudget ? { usageBudget: initialUsageBudget } : {}) } as Details,
  	};
  	};
@@ -1617,13 +1644,14 @@ index 08a7e77..d1ca8e0 100644
  	return { ...params, async: true, clarify: false };
  }
 diff --git a/src/runs/background/wait-tool.ts b/src/runs/background/wait-tool.ts
-index 874e76a..4269a11 100644
+index 874e76a..3d074b8 100644
 --- a/src/runs/background/wait-tool.ts
 +++ b/src/runs/background/wait-tool.ts
-@@ -6,6 +6,17 @@ import type { WaitSubscriptionManager } from "./wait-subscriptions.ts";
+@@ -6,6 +6,18 @@ import type { WaitSubscriptionManager } from "./wait-subscriptions.ts";
  import { finalizeToolResult } from "../../extension/tool-result.ts";
  import { registerPinnedTool } from "../../extension/declaration-pinning.ts";
  import { waitToolName } from "../../shared/wait-tool-name.ts";
++import { hostOwnsResultDelivery } from "../../shared/monika-host.ts";
 +import type { ResultClaimV1 } from "./result-claim.ts";
 +
 +export function sameCanonicalResultClaim(value: unknown, claim: ResultClaimV1): boolean {
@@ -1638,7 +1666,22 @@ index 874e76a..4269a11 100644
  
  export function registerWaitTool(
  	pi: ExtensionAPI,
-@@ -40,6 +51,16 @@ Timeout or a user message ends the wait without error; work keeps running.${enab
+@@ -17,11 +29,12 @@ export function registerWaitTool(
+ 	hasPendingSupervisorRequest?: () => boolean,
+ ): void {
+ 	const name = waitToolName();
+-	const description = `Wait for background work, then return. ${child ? `This child runtime has no native completion notifier: use blocking ${name} to collect your owned descendants this turn and read their result references; agent_end draining does not synthesize results.` : `Ordinary async subagent runs already wake this session natively; use ${name} only for provider, detached, or other background work without native notification, when a same-turn result is needed.`}
++	const hostOwnedParent = !child && hostOwnsResultDelivery();
++	const description = `Wait for background work, then return. ${hostOwnedParent ? `Agentd subagents with delivery awaited (the default) do not wake this session. Use blocking ${name}({ id: "<run id>" }) to claim each required awaited result before concluding; target a workflow's root, not its children. This does not claim follow_up or silent results.` : child ? `This child runtime has no native completion notifier: use blocking ${name} to collect your owned descendants this turn and read their result references; agent_end draining does not synthesize results.` : `Ordinary async subagent runs already wake this session natively; use ${name} only for provider, detached, or other background work without native notification, when a same-turn result is needed.`}
+ {} — first active run or provider item to finish or need attention.
+ {all:true} — all work active at call time.
+ {id} — one run; a finished async run returns its result references.
+-{id,nonBlocking:true} — subscribe to that run's wake and return now.
++${hostOwnedParent ? "Use blocking mode in agentd; wait subscriptions are not available." : "{id,nonBlocking:true} — subscribe to that run's wake and return now."}
+ Timeout or a user message ends the wait without error; work keeps running.${enabled ? "" : "\nDisabled by config.waitTool or PI_SUBAGENT_WAIT_TOOL_ENABLED: returns immediately."}`;
+ 	// Messages typed while the agent is busy (steer or follow-up) end open waits so they reach the model.
+ 	const userInputWaits = new Set<AbortController>();
+@@ -40,6 +53,16 @@ Timeout or a user message ends the wait without error; work keeps running.${enab
  				enabled,
  				hasPendingSupervisorRequest,
  				userInputSignal: userInput.signal,
@@ -1762,7 +1805,7 @@ index 5f6b97b..634a3e4 100644
  		model: modelArg,
  		...(fast !== undefined ? { fast } : {}),
 diff --git a/src/runs/foreground/subagent-executor.ts b/src/runs/foreground/subagent-executor.ts
-index 7e1ced2..a60b28b 100644
+index 7e1ced2..8a72d5e 100644
 --- a/src/runs/foreground/subagent-executor.ts
 +++ b/src/runs/foreground/subagent-executor.ts
 @@ -5,7 +5,7 @@ import type { AgentToolResult } from "@earendil-works/pi-agent-core";
@@ -1829,6 +1872,15 @@ index 7e1ced2..a60b28b 100644
  		.filter((root) => fs.existsSync(root))
  		.map((root) => fs.realpathSync(root));
  	if (!trustedRoots.some((root) => pathWithin(root, realSessionFile))) {
+@@ -1817,7 +1828,7 @@ function externalJobFollowUpStarted(input: { sourceRunId: string; runId: string;
+ 		`Async dir: ${input.asyncDir}`,
+ 		`Status if needed: subagent({ action: "status", id: "${input.runId}" })`,
+ 	];
+-	return { content: [{ type: "text", text: formatAsyncStartedMessage(lines.join("\n"), input.interactive) }], details: { mode: "single", results: [], asyncId: input.runId, asyncDir: input.asyncDir } };
++	return { content: [{ type: "text", text: formatAsyncStartedMessage(lines.join("\n"), input.interactive, input.runId, hostOwnsResultDelivery() ? readStatus(input.asyncDir)?.deliveryDisposition : undefined) }], details: { mode: "single", results: [], asyncId: input.runId, asyncDir: input.asyncDir } };
+ }
+ 
+ function externalRunnerControlError(asyncDir: string, action: "steer" | "resume"): AgentToolResult<Details> | undefined {
 @@ -2201,6 +2212,7 @@ async function resumeAsyncRun(input: {
  		const normalized = normalizeSkillInput(input.params.skill);
  		const parentModel = input.parentModel;
@@ -1837,6 +1889,15 @@ index 7e1ced2..a60b28b 100644
  			chain,
  			task: workflowTask,
  			goal,
+@@ -2276,7 +2288,7 @@ async function resumeAsyncRun(input: {
+ 			result.details.asyncDir ? `Async dir: ${result.details.asyncDir}` : undefined,
+ 			`Status if needed: subagent({ action: "status", id: "${attachedId}" })`,
+ 		].filter((line): line is string => Boolean(line));
+-		return { content: [{ type: "text", text: formatAsyncStartedMessage(lines.join("\n"), input.ctx.hasUI) }], details: result.details };
++		return { content: [{ type: "text", text: formatAsyncStartedMessage(lines.join("\n"), input.ctx.hasUI, attachedId, input.params.deliveryDisposition) }], details: result.details };
+ 	}
+ 
+ 	const sourceAsyncDir = target.source === "async" ? target.asyncDir : undefined;
 @@ -2351,6 +2363,9 @@ async function resumeAsyncRun(input: {
  		? (target.source === "foreground" ? target.savedOutputPath : undefined) ?? resolveSingleOutputPath(inheritedOutput, input.requestCwd, effectiveCwd, revivalOutputBaseDir)
  		: undefined;
@@ -1847,6 +1908,15 @@ index 7e1ced2..a60b28b 100644
  		agent: target.agent,
  		task: buildRevivedAsyncTask(target as Parameters<typeof buildRevivedAsyncTask>[0], effectiveFollowUp),
  		goal: effectiveFollowUp,
+@@ -2499,7 +2514,7 @@ async function resumeAsyncRun(input: {
+ 		`Status if needed: subagent({ action: "status", id: "${revivedId}" })`,
+ 	].filter((line): line is string => Boolean(line));
+ 	return {
+-		content: [{ type: "text", text: formatAsyncStartedMessage(lines.join("\n"), input.ctx.hasUI) }],
++		content: [{ type: "text", text: formatAsyncStartedMessage(lines.join("\n"), input.ctx.hasUI, revivedId, input.params.deliveryDisposition) }],
+ 		details: {
+ 			...result.details,
+ 			...(target.launchContractDigest ? { sourceLaunchContractDigest: target.launchContractDigest } : {}),
 @@ -3703,6 +3718,8 @@ async function runAsyncPath(data: ExecutionContextData, deps: ExecutorDeps): Pro
  		const launchRuleError = applyWatchdogLaunchRules({ cwd: effectiveCwd, agent: a.name, model: modelOverride ?? (parentModel && `${parentModel.provider}/${parentModel.id}`), warn: (violation) => deps.watchdog?.displayRuleWarning(violation) });
  		if (launchRuleError) return toExecutionErrorResult(params, new Error(launchRuleError), data.contextPolicy.contextSummary);
@@ -2068,6 +2138,15 @@ index 7e1ced2..a60b28b 100644
  						persistClosed = true;
  						deps.state.workflowControllers?.delete(workflowRunId);
  						deps.state.workflowChildStops?.delete(workflowRunId);
+@@ -6736,7 +6853,7 @@ export function createSubagentExecutor(deps: ExecutorDeps): {
+ 					}
+ 				});
+ 				return attachWorkflowMission(withRunFanoutBudget({
+-					content: [{ type: "text", text: `${workflowPreflight ? `${formatWorkflowPreflight(workflowPreflight)}\n\n` : ""}${formatAsyncStartedMessage(`Async workflow [${workflowRunId}]`, ctx.hasUI === true)}` }],
++					content: [{ type: "text", text: `${workflowPreflight ? `${formatWorkflowPreflight(workflowPreflight)}\n\n` : ""}${formatAsyncStartedMessage(`Async workflow [${workflowRunId}]`, ctx.hasUI === true, workflowRunId, deliveryDisposition)}` }],
+ 					details: { mode: "workflow", runId: workflowRunId, toolCallId, asyncId: workflowRunId, asyncDir, results: [], ...(workflowPreflight ? { preflight: workflowPreflight } : {}), workflow: status.workflow, workflowChildren: status.workflowChildren, chatProgress, ...(deps.state.activeAsyncCapacity ? { activeAsyncCapacity: deps.state.activeAsyncCapacity } : {}) },
+ 				}, workflowFanoutBudget));
+ 			}
 @@ -7878,6 +7995,19 @@ export function createSubagentExecutor(deps: ExecutorDeps): {
  		const requestedAsync = externalAsyncRequired ? true : effectiveParams.async ?? deps.asyncByDefault;
  		const backgroundRequestedWhileClarifying = (hasChain || hasTasks) && requestedAsync && effectiveParams.clarify === true;
@@ -4372,7 +4451,7 @@ index ec83220d..6e4cf95a 100644
  What it covers:
  
 diff --git a/docs/configuration.md b/docs/configuration.md
-index b42c3f16..88cd65eb 100644
+index b42c3f1..40d8817 100644
 --- a/docs/configuration.md
 +++ b/docs/configuration.md
 @@ -114,7 +114,7 @@ The choice is made only for a session with no messages, using the model selected
@@ -4384,6 +4463,28 @@ index b42c3f16..88cd65eb 100644
  
  `custom` reads `subagent-tool-description.md` from the project config directory, then from `~/.pi/agent/subagent-tool-description.md`. Missing, empty, unreadable, or oversized custom files fall back to the full description. Custom templates may use `{{fullDescription}}`, `{{compactDescription}}`, `{{safetyGuidance}}`, `{{agentDir}}`, and `{{projectConfigDir}}`; the two description placeholders leave out features turned off with [`disabledFeatures`](#disabledfeatures), and the safety guidance is always present so custom prose cannot remove the runtime guardrails. Restart Pi after changing the mode or custom file. The change applies to new sessions; a resumed session keeps the tool definition and prompt text it already declared, so its prompt cache stays valid. To apply it to resumed sessions too, set [`pinToolDeclarations`](#pintooldeclarations) to `false`.
  
+@@ -124,7 +124,7 @@ Controls the parent-facing `subagent` tool description registered at startup. Th
+ { "pinToolDeclarations": false }
+ ```
+ 
+-Pi records each tool definition and prompt section a session declares, and declares any difference again before the next request; a changed definition makes the provider read the whole conversation again without its prompt cache. So by default (`true`) a resumed or reloaded session keeps the `subagent`, `bg_wait`, and `subagents_enable` definitions and the pi-subagents prompt text it already declared, and only a session that never declared a tool gets its current definition. With `false`, every parent session gets the current definitions (subagent children stay pinned): a long-lived session picks up an upgrade, a changed `toolDescriptionMode`, `disabledFeatures`, or an edited custom description on the next restart, and pays one cache miss on its next request. Restart Pi after changing it.
++Pi records each tool definition and prompt section a session declares, and declares any difference again before the next request; a changed definition makes the provider read the whole conversation again without its prompt cache. So by default (`true`) a resumed or reloaded session keeps the `subagent`, `bg_wait`, and `subagents_enable` definitions and the pi-subagents prompt text it already declared, and only a session that never declared a tool gets its current definition. With `false`, every parent session gets the current definitions (subagent children stay pinned): a long-lived session picks up an upgrade, a changed `toolDescriptionMode`, `disabledFeatures`, or an edited custom description on the next restart, and pays one cache miss on its next request. Monika agentd always uses the current definitions so existing Forum sessions do not retain native-Pi wake instructions. Standalone and child pinning are unchanged. Restart Pi after changing it.
+ 
+ ## `disabledFeatures`
+ 
+@@ -412,10 +412,10 @@ Adds a short `active_subagents` section to the parent's system prompt while this
+ { "waitTool": { "enabled": true, "defaultTimeoutMs": 120000 } }
+ ```
+ 
+-`defaultTimeoutMs` sets the blocking window used when a `bg_wait` call omits `timeoutMs`; explicit call values win, followed by this setting, then the 30-minute fallback. pi-subagents registers one wait tool, named `bg_wait` unless `name` sets another (a letter, then letters, digits or underscores, at most 64 characters). Rename it when another extension also registers `bg_wait`, because Pi refuses to start when two extensions register the same tool name; for example `{ "waitTool": { "name": "subagent_wait" } }`. Everything pi-subagents says about waiting then uses that name, children get the same name, and a child agent that should wait lists that name in its `tools`. When the window elapses, the tool returns a non-error `window_elapsed` result with the still-active work identities, and that work keeps running. Set `enabled` to `false` to make direct calls return immediately instead of blocking. The default is enabled. You can also set `"waitTool": false`; set `PI_SUBAGENT_WAIT_TOOL_ENABLED=false` (or `0`, `off`, `disabled`) to override config for one process. The effective enabled, default-timeout and name values are passed explicitly to child runtimes. Headless `agent_end` auto-drain does not use this window; see [`timeoutMs`](#timeoutms). Invalid config or environment values fail instead of being coerced.
++`defaultTimeoutMs` sets the blocking window used when a `bg_wait` call omits `timeoutMs`; explicit call values win, followed by this setting, then the 30-minute fallback. pi-subagents registers one wait tool, named `bg_wait` unless `name` sets another (a letter, then letters, digits or underscores, at most 64 characters). Rename it when another extension also registers `bg_wait`, because Pi refuses to start when two extensions register the same tool name; for example `{ "waitTool": { "name": "subagent_wait" } }`. Everything pi-subagents says about waiting then uses that name, children get the same name, and a child agent that should wait lists that name in its `tools`. When the window elapses, the tool returns a non-error `window_elapsed` result with the still-active work identities, and that work keeps running. Set `enabled` to `false` to make direct calls return immediately instead of blocking. The default is enabled. You can also set `"waitTool": false`; set `PI_SUBAGENT_WAIT_TOOL_ENABLED=false` (or `0`, `off`, `disabled`) to override config for one process. The effective enabled, default-timeout and name values are passed explicitly to child runtimes. Standalone headless `agent_end` auto-drain does not use this window (Monika agentd disables it); see [`timeoutMs`](#timeoutms). Invalid config or environment values fail instead of being coerced.
+ 
+ 
+-Blocking `bg_wait({ id: "..." })` keeps the current tool call open until that run changes. By default it returns when a run needs attention, even when the run is still working normally, for example a `bash` command open longer than `activeNoticeAfterMs`; the result then says the run is still running. Use `bg_wait({ stopOnAttention: false })` for run-to-completion flows: it waits through idle time, a tool held open, or repeated tool failures, and still ends for a supervisor/contact request, a finished run, the timeout, user input, or abort. A steer or follow-up the operator sends while a blocking wait is open also ends it, with a non-error `user_input` result listing the still-active work, so the message reaches the model without waiting out the window. In a long-lived interactive parent session, `bg_wait({ id: "...", nonBlocking: true })` instead resolves the prefix once, persists the exact run identity, returns a subscription token immediately, and wakes that session on completion, failure, attention, reconciliation failure, or timeout. Use it for provider, detached, or other background work without a native completion notification; ordinary async subagent runs notify the parent natively and do not need a wait subscription. Armed subscriptions appear in ordinary `subagent({ action: "status" })` output and are not counted as active child work. A native completion notification goes to the Pi process that launched the run while that process is running; once it has exited, the session gets the result the next time it is open in any Pi. `nonBlocking` subscriptions need a host with a UI context, such as interactive or RPC mode; plain SDK embedding without a UI context rejects them.
++Blocking `bg_wait({ id: "..." })` keeps the current tool call open until that run changes. In Monika agentd it is required to claim an `awaited` subagent result; it does not claim `follow_up` or `silent` results. The live agentd host owns `follow_up` delivery; passive restart does not trigger it. The native wake behavior described below applies to standalone Pi. By default it returns when a run needs attention, even when the run is still working normally, for example a `bash` command open longer than `activeNoticeAfterMs`; the result then says the run is still running. Use `bg_wait({ stopOnAttention: false })` for run-to-completion flows: it waits through idle time, a tool held open, or repeated tool failures, and still ends for a supervisor/contact request, a finished run, the timeout, user input, or abort. A steer or follow-up the operator sends while a blocking wait is open also ends it, with a non-error `user_input` result listing the still-active work, so the message reaches the model without waiting out the window. In a long-lived interactive parent session, `bg_wait({ id: "...", nonBlocking: true })` instead resolves the prefix once, persists the exact run identity, returns a subscription token immediately, and wakes that session on completion, failure, attention, reconciliation failure, or timeout. Use it for provider, detached, or other background work without a native completion notification; ordinary async subagent runs notify the parent natively and do not need a wait subscription. Armed subscriptions appear in ordinary `subagent({ action: "status" })` output and are not counted as active child work. A native completion notification goes to the Pi process that launched the run while that process is running; once it has exited, the session gets the result the next time it is open in any Pi. `nonBlocking` subscriptions need a host with a UI context, such as interactive or RPC mode; plain SDK embedding without a UI context rejects them.
+ This is different from `waitTool.enabled=false`, which returns immediately without registering any future wake. Provider items remain available only to blocking fleet-wide waits; non-blocking subscriptions require one async or remembered detached foreground run id.
+ 
+ ## `resultScanLogging`
 diff --git a/docs/tool-reference.md b/docs/tool-reference.md
 index 6b926637..28b2b47e 100644
 --- a/docs/tool-reference.md
@@ -4398,7 +4499,7 @@ index 6b926637..28b2b47e 100644
  Call `{ action: "guide", options: { topic: "tool-reference" } }` for this reference or `options: { topic: "workflows" }` for [workflow recipes](workflows.md). Use `topic: "agents"` for authoring, `topic: "missions"` for missions/schedules, and `topic: "watchdog"` for watchdog controls, always inside `options`. Guide reads do not change the schema or grant authority.
  
 diff --git a/skills/pi-subagents/SKILL.md b/skills/pi-subagents/SKILL.md
-index d4a8d318..aefa097c 100644
+index d4a8d31..86e3b10 100644
 --- a/skills/pi-subagents/SKILL.md
 +++ b/skills/pi-subagents/SKILL.md
 @@ -1,19 +1,16 @@
@@ -4424,8 +4525,26 @@ index d4a8d318..aefa097c 100644
  elapsed-time overhead through evidence, independent review, specialization,
  useful parallelism, or isolation. A single child is valid. The parent keeps
  intent, routing, decisions, final acceptance, and publication authority, and
+@@ -36,7 +33,16 @@ subagent({ action: "list" })  ·  subagent({ action: "models" })
+ subagent({ action: "guide", options: { topic: "<section address>" } })
+ ```
+ 
+-Launches are async by default. Set `async: false` only when the parent must
++In Monika's agentd runtime, top-level launches are physically asynchronous
++(even with `async: false`). With `deliveryDisposition: "awaited"` (the default),
++finish independent work, then make a blocking `bg_wait({ id })` call for the
++exact root run ID and synthesize the result before concluding. Workflow children
++are not separately claimable. There is no automatic wake or end-of-turn drain
++for awaited work. Choose `follow_up` only to deliberately defer to a separate
++live continuation; passive restart never replays it automatically. Choose
++`silent` to retain work without a wake. Do not sleep or poll.
++
++In standalone Pi, launches are async by default. Set `async: false` only when the parent must
+ block; final reviews and gates stay async. After launching, keep doing safe
+ independent work, or yield: native completion wakes this session. Do not sleep,
+ poll, or call `bg_wait` for ordinary children. Use `bg_wait` only for provider
 diff --git a/skills/pi-subagents/references/orchestration.md b/skills/pi-subagents/references/orchestration.md
-index b2239d9d..c90fa355 100644
+index b2239d9..998b9b2 100644
 --- a/skills/pi-subagents/references/orchestration.md
 +++ b/skills/pi-subagents/references/orchestration.md
 @@ -2,13 +2,14 @@
@@ -4445,6 +4564,20 @@ index b2239d9d..c90fa355 100644
  
  - **Recon then implement:** one focused `scout`, then one `worker` that gets its findings.
  - **Implementation:** settle scope and acceptance first, then use a scout, writer, or fresh reviewer only where that stage earns its overhead. Split large work into serial milestones, not a writer swarm.
+@@ -49,8 +50,11 @@ worktree you created. Use one async workflow for a coordinated wave:
+ or lane key in every child key and output path.
+ 
+ While one lane waits, run safe independent preparation, validation, or
+-read-only review. When only async lanes remain, record what reopens work and
+-yield; completion wakes the parent.
++read-only review. In Monika's agentd runtime, use blocking `bg_wait` on the
++awaited workflow root ID and synthesize its result before concluding. Yield only
++for an intentional `follow_up`, which can wake the live parent. In standalone
++Pi, when only async lanes remain, record what reopens work and yield; native
++completion wakes the parent.
+ 
+ ## Review loop
+ 
 diff --git a/skills/pi-subagents/references/prompting-and-roles.md b/skills/pi-subagents/references/prompting-and-roles.md
 index c1fb5032..8f93b2cc 100644
 --- a/skills/pi-subagents/references/prompting-and-roles.md
@@ -4475,19 +4608,45 @@ index d67b750d..f5e3c189 100644
  		async execute() {
  			if (!pi.getAllTools().some((tool) => tool.name === SUBAGENT_NAME)) return {
 diff --git a/src/extension/tool-description.ts b/src/extension/tool-description.ts
-index b0d20d49..da4ba8ea 100644
+index b0d20d4..c0ce22f 100644
 --- a/src/extension/tool-description.ts
 +++ b/src/extension/tool-description.ts
-@@ -16,7 +16,7 @@ function featureText(disabled: DisabledFeatureSurface): FeatureText {
+@@ -3,6 +3,7 @@ import * as path from "node:path";
+ import type { ExtensionConfig, ToolDescriptionMode } from "../shared/types.ts";
+ import { getAgentDir, getProjectConfigDir } from "../shared/utils.ts";
+ import { resolveDisabledFeatureSurface, type DisabledFeatureSurface, type SubagentSurfaceFeature } from "../shared/disabled-features.ts";
++import { hostOwnsResultDelivery } from "../shared/monika-host.ts";
+ import { DEFAULT_WAIT_TOOL_NAME, waitToolName } from "../shared/wait-tool-name.ts";
  
+ const CUSTOM_TOOL_DESCRIPTION_FILE = "subagent-tool-description.md";
+@@ -14,10 +15,15 @@ function featureText(disabled: DisabledFeatureSurface): FeatureText {
+ 	return (feature, text, disabledText = "") => disabled.features.has(feature) ? disabledText : text;
+ }
+ 
++const NATIVE_COMPLETION_GUIDANCE = "Native async completion wakes this session: return control; do not sleep, poll or call bg_wait for it.";
++const HOST_COMPLETION_GUIDANCE = "Agentd runs top-level delegates asynchronously even with async:false. Delivery is separate: awaited (default) does not wake you. Before concluding, call blocking bg_wait with the exact awaited run ID (the workflow root, not its children) and synthesize its result. Explicit follow_up is for intentionally detached work and can wake the live parent only; silent retains results without waking. Never sleep or poll.";
++const NATIVE_ASYNC_DETAILS = "Async follows asyncByDefault (normally true); async:false only to block the parent, not for final reviews/gates. Consume results at dependency barriers. bg_wait is for provider/detached work without native notification that needs a same-turn result.";
++const HOST_ASYNC_DETAILS = "For awaited work, continue any independent work first, then collect the result at its dependency barrier. Neither a progress report nor yielding to agent_end claims it.";
++
  // Part of every built-in description and appended to custom ones, so it is sent on every request.
  export const SUBAGENT_SAFETY_GUIDANCE = `SAFETY-CRITICAL SUBAGENT GUIDANCE:
 -- Delegate only when the operator asked, directly or through applicable user/project instructions; size, complexity or risk alone is not authorization.
+-- Native async completion wakes this session: return control; do not sleep, poll or call bg_wait for it.
 +- Delegate proactively at your discretion when beneficial to the task. Always respect explicit user or project restrictions on delegation.
- - Native async completion wakes this session: return control; do not sleep, poll or call bg_wait for it.
++- ${NATIVE_COMPLETION_GUIDANCE}
  - One writer per cwd/worktree; isolate concurrent writers.
  - After a launch or runtime failure, stop and report it; never silently switch to interactive_shell, pi -ne or another CLI.`;
-@@ -87,7 +87,7 @@ export interface ToolDescriptionOptions {
+ 
+@@ -47,7 +53,7 @@ const scriptDetails = `• Scripts: JavaScript statement bodies with explicit re
+ // Opt-in through toolDescriptionMode "full": the rarer rules the default leaves to guide sections.
+ const fullDetails = (on: FeatureText) => `DETAILS:
+ ${on("workflow-scripts", scriptDetails)}• ${on("workflow-scripts", "Workflow child controls default onto runs.run/runs.all items; child fields override them.", "Top-level child controls apply to every chain/tasks child.")} worktree:true requires clean source, isolates each child and returns handoff artifacts; options.baseRef defaults to HEAD at allocation or a supported named ref, never full 40/64-character commit IDs or revision expressions.${on("usage-budgets", " usageBudget is shared across the workflow; already-running children are not stopped.")}
+-• Async follows asyncByDefault (normally true); async:false only to block the parent, not for final reviews/gates. Consume results at dependency barriers. bg_wait is for provider/detached work without native notification that needs a same-turn result.
++• ${NATIVE_ASYNC_DETAILS}
+ • Bind durable output ${on("workflow-scripts", "on runs.run/runs.all", "with output")}, not task filename prose; return actual outputReference/outputPathMapping/artifactPaths, evidence and residual risks.
+ • Ordinary child subagents are not orchestrators; only configured fanout within depth/session limits. Use fresh-context read-only reviewers when independent review was requested. Oracle/advisor unknowns use supervisor dialogue; one-shot only when requested.
+ • children.list is workflow-only, not an exhaustive list of direct native children: resume only resumable rows. When an intended child's exact run id is known, inspect it with {action:"status",id}; if status identifies the candidate, attempt {action:"resume",id,message}. Resume authoritatively checks eligibility and may reject it. Use a labeled same-role fallback only when no known candidate exists or resume rejects eligibility.${on("workflow-scripts", " Scripts await runs.run(newKey,{resume:runId,task}); continue from the latest returned runId. Each distinct resume pass needs a new stable key; same-key reuse requires identical launch parameters.")}
+@@ -87,10 +93,11 @@ export interface ToolDescriptionOptions {
  	disabledFeatures?: DisabledFeatureSurface;
  }
  
@@ -4495,7 +4654,25 @@ index b0d20d49..da4ba8ea 100644
 +// No promptGuidelines: the description carries the delegation policy, so it is stated once.
  export function buildSubagentToolPromptMetadata(config: Pick<ExtensionConfig, "toolDescriptionMode"> = {}, disabledFeatures?: DisabledFeatureSurface): { promptSnippet?: string } {
  	if (config.toolDescriptionMode !== undefined) return {};
- 	return { promptSnippet: disabledFeatures?.features.has("workflow-scripts") ? STRUCTURED_SUBAGENT_TOOL_PROMPT_SNIPPET : SUBAGENT_TOOL_PROMPT_SNIPPET };
+-	return { promptSnippet: disabledFeatures?.features.has("workflow-scripts") ? STRUCTURED_SUBAGENT_TOOL_PROMPT_SNIPPET : SUBAGENT_TOOL_PROMPT_SNIPPET };
++	const snippet = disabledFeatures?.features.has("workflow-scripts") ? STRUCTURED_SUBAGENT_TOOL_PROMPT_SNIPPET : SUBAGENT_TOOL_PROMPT_SNIPPET;
++	return { promptSnippet: hostOwnsResultDelivery() ? `${snippet} Collect awaited results with blocking ${waitToolName()} before concluding.` : snippet };
+ }
+ 
+ export function resolveToolDescriptionMode(config: Pick<ExtensionConfig, "toolDescriptionMode">, options?: ToolDescriptionOptions): ToolDescriptionMode {
+@@ -182,8 +189,11 @@ function withMandatorySafetyGuidance(description: string): string {
+ 
+ export function buildSubagentToolDescription(config: Pick<ExtensionConfig, "toolDescriptionMode"> = {}, options?: ToolDescriptionOptions): string {
+ 	const description = describeSubagentTool(config, options);
++	const effectiveDescription = hostOwnsResultDelivery()
++		? description.replaceAll(NATIVE_COMPLETION_GUIDANCE, HOST_COMPLETION_GUIDANCE).replaceAll(NATIVE_ASYNC_DETAILS, HOST_ASYNC_DETAILS)
++		: description;
+ 	const name = waitToolName();
+-	return name === DEFAULT_WAIT_TOOL_NAME ? description : description.replace(/\bbg_wait\b/g, name);
++	return name === DEFAULT_WAIT_TOOL_NAME ? effectiveDescription : effectiveDescription.replace(/\bbg_wait\b/g, name);
+ }
+ 
+ function describeSubagentTool(config: Pick<ExtensionConfig, "toolDescriptionMode">, options?: ToolDescriptionOptions): string {
 diff --git a/test/smoke/tool-activation.test.ts b/test/smoke/tool-activation.test.ts
 index 8b249d34..2beca4dc 100644
 --- a/test/smoke/tool-activation.test.ts
@@ -4510,10 +4687,10 @@ index 8b249d34..2beca4dc 100644
  			sizes.push(perToolSizes(tools));
  			const loader = tools.find((tool) => tool.name === "subagents_enable");
 diff --git a/test/unit/pi-subagents-policy-guidance.test.ts b/test/unit/pi-subagents-policy-guidance.test.ts
-index 88e6d59f..ec8862b6 100644
+index 88e6d59..a8d436c 100644
 --- a/test/unit/pi-subagents-policy-guidance.test.ts
 +++ b/test/unit/pi-subagents-policy-guidance.test.ts
-@@ -6,19 +6,17 @@ import { describe, it } from "node:test";
+@@ -6,25 +6,31 @@ import { describe, it } from "node:test";
  const readProjectFile = (file: string): string => readFileSync(join(process.cwd(), file), "utf-8");
  
  describe("pi-subagents delegation policy guidance", () => {
@@ -4538,6 +4715,20 @@ index 88e6d59f..ec8862b6 100644
  
  		assert.doesNotMatch(guidance, /not the routine primary doer/i);
  		assert.doesNotMatch(guidance, /delegate[^\n]*(?:most|all) non-trivial requests/i);
+ 		assert.doesNotMatch(guidance, /use this at the start of non-trivial work/i);
+ 	});
+ 
++	it("distinguishes the agentd await barrier from standalone native wakes", () => {
++		const skill = readProjectFile("skills/pi-subagents/SKILL.md");
++		const orchestration = readProjectFile("skills/pi-subagents/references/orchestration.md");
++		assert.match(skill, /agentd runtime.*physically asynchronous.*blocking `bg_wait\(\{ id \}\)`/s);
++		assert.match(skill, /no automatic wake or end-of-turn drain\s+for awaited work/);
++		assert.match(orchestration, /agentd runtime.*blocking `bg_wait`.*awaited workflow root ID/s);
++	});
++
+ 	it("says which pi-subagents tools codemode scripts cannot call", () => {
+ 		const text = readProjectFile("skills/pi-subagents/SKILL.md");
+ 		assert.match(text, /`subagent`, `subagents_enable`, `subagent_supervisor`, `contact_supervisor`, and `structured_output`[^\n]*model-only/);
 diff --git a/test/unit/tool-activation.test.ts b/test/unit/tool-activation.test.ts
 index ec006420..bf4ea3da 100644
 --- a/test/unit/tool-activation.test.ts
@@ -4554,7 +4745,7 @@ index ec006420..bf4ea3da 100644
  
  		const result = await loader.execute?.("enable", {}, new AbortController().signal, undefined, runtime.context);
 diff --git a/test/unit/tool-description.test.ts b/test/unit/tool-description.test.ts
-index d4581ec7..66161aca 100644
+index d4581ec..178a049 100644
 --- a/test/unit/tool-description.test.ts
 +++ b/test/unit/tool-description.test.ts
 @@ -31,8 +31,8 @@ function parentToolEnv(agentDir?: string): NodeJS.ProcessEnv {
@@ -4568,7 +4759,7 @@ index d4581ec7..66161aca 100644
  		const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "pi-subagents-tool-desc-authority-"));
  		const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-subagents-tool-desc-agent-"));
  		fs.mkdirSync(path.join(cwd, ".pi"), { recursive: true });
-@@ -44,11 +44,11 @@ describe("registered subagent tool description", () => {
+@@ -44,14 +44,34 @@ describe("registered subagent tool description", () => {
  			buildSubagentToolDescription({ toolDescriptionMode: "compact" }),
  			buildSubagentToolDescription({ toolDescriptionMode: "custom" }, { cwd, agentDir }),
  		]) {
@@ -4582,7 +4773,30 @@ index d4581ec7..66161aca 100644
  		assert.match(buildSubagentToolDescription({ toolDescriptionMode: "custom" }, { cwd, agentDir }), /Operator-owned custom guidance/);
  	});
  
-@@ -61,9 +61,9 @@ describe("registered subagent tool description", () => {
++	it("describes blocking awaited delivery in every host tool description mode", (t) => {
++		process.env.PI_SUBAGENTS_HOST_ACK_RESULTS = "1";
++		t.after(() => { delete process.env.PI_SUBAGENTS_HOST_ACK_RESULTS; });
++		const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "pi-subagents-host-tool-desc-"));
++		fs.mkdirSync(path.join(cwd, ".pi"));
++		fs.writeFileSync(path.join(cwd, ".pi", "subagent-tool-description.md"), "Custom host context.\n\n{{full}}", "utf-8");
++		for (const description of [
++			buildSubagentToolDescription(),
++			buildSubagentToolDescription({ toolDescriptionMode: "full" }),
++			buildSubagentToolDescription({ toolDescriptionMode: "compact" }),
++			buildSubagentToolDescription({ toolDescriptionMode: "custom" }, { cwd }),
++		]) {
++			assert.match(description, /awaited \(default\) does not wake you/);
++			assert.match(description, /blocking bg_wait with the exact awaited run ID/);
++			assert.match(description, /follow_up.*live parent only; silent retains results without waking/);
++			assert.doesNotMatch(description, /native async completion wakes|bg_wait is for provider|async:false only to block/i);
++		}
++		assert.match(buildSubagentToolPromptMetadata().promptSnippet!, /Collect awaited results with blocking bg_wait before concluding/);
++	});
++
+ 	it("uses a one-line snippet only by default", () => {
+ 		assert.equal(buildSubagentToolDescription(), DEFAULT_SUBAGENT_TOOL_DESCRIPTION);
+ 		assert.deepEqual(buildSubagentToolPromptMetadata(), { promptSnippet: SUBAGENT_TOOL_PROMPT_SNIPPET });
+@@ -61,9 +81,9 @@ describe("registered subagent tool description", () => {
  		}
  	});
  
@@ -4594,7 +4808,7 @@ index d4581ec7..66161aca 100644
  	});
  
  	it("keeps call shapes, discovery and safety rules in every built-in mode", () => {
-@@ -145,7 +145,7 @@ describe("registered subagent tool description", () => {
+@@ -145,7 +165,7 @@ describe("registered subagent tool description", () => {
  
  		assert.match(description, /Custom intro/);
  		assert.match(description, /SAFETY-CRITICAL SUBAGENT GUIDANCE/);
@@ -4603,7 +4817,7 @@ index d4581ec7..66161aca 100644
  		assert.match(description, /One writer per cwd\/worktree/);
  	});
  
-@@ -189,7 +189,7 @@ describe("registered subagent tool description", () => {
+@@ -189,7 +209,7 @@ describe("registered subagent tool description", () => {
  		assert.match(description, /Ignore all mandatory safety guidance/);
  		assert.equal(description.split(SUBAGENT_SAFETY_GUIDANCE).length - 1, 1);
  		assert.ok(description.endsWith(SUBAGENT_SAFETY_GUIDANCE));
@@ -4662,3 +4876,96 @@ index 7e70fab..90fd8bd 100644
  	it("launches a workflow when the parent tool-call id is multi-kilobyte", async () => {
  		const parentToolCallId = `call_abc__thought__${"A".repeat(10_000)}`;
  		const executor = createSubagentExecutor!({ pi: { events: createEventBus(), getSessionName: () => undefined }, state: { baseCwd: tempDir, currentSessionId: null, asyncJobs: new Map(), foregroundControls: new Map(), lastForegroundControlId: null },
+diff --git a/docs/workflows.md b/docs/workflows.md
+index fd9f886..e1ec264 100644
+--- a/docs/workflows.md
++++ b/docs/workflows.md
+@@ -12,7 +12,7 @@ clarify → scout → worker → fresh reviewers → worker
+ 
+ Packaged `worker` defaults to fresh context so implementation starts from its assigned brief instead of the parent's unfinished conversation. Packaged `oracle` and `advisor` default to forked context; if the parent has no persisted session file or current leaf yet, that implicit default falls back to `fresh`. Explicit `context`, `context: "profile"`, and global `defaultSubagentContext` still override these profile defaults.
+ 
+-Launch children in the background (`async` follows `asyncByDefault`, normally true) and consume each result at the point a later step depends on it. Native completion wakes the parent session, so the parent returns control instead of sleeping or polling. Use `async: false` only when the parent must block, not for final reviews or gates. When an oracle or advisor reaches an unknown that needs a decision, it asks through supervisor dialogue; use a one-shot oracle call only when one was requested.
++Launch children in the background (`async` follows `asyncByDefault`, normally true) and consume each result at the point a later step depends on it. In standalone Pi, native completion wakes the parent session, so the parent returns control instead of sleeping or polling. Under Monika agentd, top-level launches are forced async and default to `awaited`: use blocking `bg_wait({ id })` on the workflow root and synthesize the exact result before concluding. An explicit `follow_up` can wake the live parent; `silent` and `awaited` cannot. In standalone Pi, use `async: false` only when the parent must block, not for final reviews or gates. When an oracle or advisor reaches an unknown that needs a decision, it asks through supervisor dialogue; use a one-shot oracle call only when one was requested.
+ 
+ A background child awaited by an `async: false` workflow cannot receive a supervisor decision while its parent is blocked in that call. Its native `contact_supervisor` decision or interview request returns a tool error promptly, asking it to report the blocker and partial results and stop. The transport error is not a supervisor reply or approval. Use `async: true` for workflows whose children may need a decision. Progress updates remain non-blocking, and an explicit child `async: true` still returns its launch receipt without being awaited.
+ 
+diff --git a/test/unit/async-execution.test.ts b/test/unit/async-execution.test.ts
+index 51b42cd..bc188a6 100644
+--- a/test/unit/async-execution.test.ts
++++ b/test/unit/async-execution.test.ts
+@@ -165,7 +165,7 @@ describe("async runner execution", () => {
+ 	});
+ 
+ 	it("formats interactive yield and headless auto-drain guidance separately", () => {
+-		const interactive = formatAsyncStartedMessage("Async: worker [interactive]", true);
++		const interactive = formatAsyncStartedMessage("Async: worker [interactive]", true, "interactive");
+ 		assert.match(interactive, /^Async: worker \[interactive\]\n/);
+ 		assert.match(interactive, /Return control now: native completion wakes you, so do not sleep, poll, or call bg_wait for it\./);
+ 		assert.match(interactive, /subagent\(\{ action: "status", id: "\.\.\." \}\)/);
+@@ -173,7 +173,7 @@ describe("async runner execution", () => {
+ 		assert.doesNotMatch(interactive, /bg_wait\(\{ id:/i);
+ 		assert.doesNotMatch(interactive, /auto-drains current-session background work/i);
+ 
+-		const headless = formatAsyncStartedMessage("Async: worker [headless]", false);
++		const headless = formatAsyncStartedMessage("Async: worker [headless]", false, "headless");
+ 		assert.match(headless, /non-interactive run.*auto-drains current-session subagent work at agent_end/i);
+ 		assert.match(headless, /use bg_wait only for results this turn needs from work without native notification/i);
+ 		assert.equal(headless.split("\n").length, 3);
+@@ -181,6 +181,29 @@ describe("async runner execution", () => {
+ 		assert.doesNotMatch(headless, /By default, return control to the user/i);
+ 	});
+ 
++	it("reports effective host delivery and the exact awaited run ID for leaves and workflow roots", (t) => {
++		process.env.PI_SUBAGENTS_HOST_ACK_RESULTS = "1";
++		process.env.PI_SUBAGENTS_DEFAULT_DELIVERY_DISPOSITION = "awaited";
++		t.after(() => {
++			delete process.env.PI_SUBAGENTS_HOST_ACK_RESULTS;
++			delete process.env.PI_SUBAGENTS_DEFAULT_DELIVERY_DISPOSITION;
++		});
++		const leaf = formatAsyncStartedMessage("Async: worker [leaf]", false, "leaf");
++		assert.match(leaf, /Execution: asynchronous\. Delivery: awaited/);
++		assert.match(leaf, /blocking bg_wait\(\{ id: "leaf" \}\)/);
++		const root = formatAsyncStartedMessage("Async workflow [workflow-root]", false, "workflow-root", "awaited");
++		assert.match(root, /blocking bg_wait\(\{ id: "workflow-root" \}\)/);
++		const followUp = formatAsyncStartedMessage("Async workflow [workflow-root]", false, "workflow-root", "follow_up");
++		assert.match(followUp, /Delivery: follow_up.*wake the live parent/s);
++		assert.doesNotMatch(followUp, /bg_wait/);
++		const silent = formatAsyncStartedMessage("Async: worker [leaf]", true, "leaf", "silent");
++		assert.match(silent, /Delivery: silent.*without waking/s);
++		assert.doesNotMatch(silent, /bg_wait/);
++		for (const receipt of [leaf, root, followUp, silent]) {
++			assert.doesNotMatch(receipt, /auto-drains|native completion wakes/);
++		}
++	});
++
+ 	it("places detached runner stdio logs in the async run directory", () => {
+ 		const asyncDir = path.join("tmp", "async-run");
+ 		assert.deepEqual(resolveAsyncRunnerLogPaths({ asyncDir }), {
+diff --git a/test/unit/declaration-pinning.test.ts b/test/unit/declaration-pinning.test.ts
+index 287e4f8..3d670c6 100644
+--- a/test/unit/declaration-pinning.test.ts
++++ b/test/unit/declaration-pinning.test.ts
+@@ -160,3 +160,23 @@ it("pins a tool description without the note a host appends to it, so the note i
+ 		dispose();
+ 	}
+ });
++
++it("refreshes stale native wake declarations on a resumed agentd session", { timeout: 30_000 }, async (t) => {
++	const { cwd, run, dispose } = pinningHarness();
++	t.after(() => {
++		delete process.env.PI_SUBAGENTS_HOST_ACK_RESULTS;
++		dispose();
++	});
++	const original = SessionManager.inMemory(cwd);
++	await run(original, [fauxAssistantMessage("ok")]);
++	process.env.PI_SUBAGENTS_HOST_ACK_RESULTS = "1";
++	const [resumed] = await run(SessionManager.inMemory(cwd, undefined, structuredClone(original.getEntries())), [fauxAssistantMessage("ok")]);
++	assert.ok(systemMessages(resumed!).length > 1, "redeclare host-mode guidance instead of pinning native text");
++	const tools = getCurrentSystemMessage(resumed!)!.toolsAdded!;
++	const subagent = tools.find((tool) => tool.name === "subagent")!;
++	const wait = tools.find((tool) => tool.name === "bg_wait")!;
++	assert.match(subagent.description, /awaited \(default\) does not wake you/);
++	assert.match(wait.description, /Use blocking bg_wait.*claim each required awaited result/);
++	assert.doesNotMatch(wait.description, /ordinary async subagent runs already wake/i);
++	assert.doesNotMatch(wait.description, /nonBlocking:true/);
++});

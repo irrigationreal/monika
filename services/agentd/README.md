@@ -278,9 +278,13 @@ identity-bound canonical provenance and the disposition's visibility rule. Scope
 nested run keys and per-run custody paths prevent one descendant from settling or
 deleting another descendant's result.
 
-Recovered historical results do not open a parent session or wake a model. Proven
-pending `follow_up` work can continue on the next explicit open; unproven results
-remain pending for operator review. The administrative workload and retention GETs
+The [delivery contract](../../docs/subagents.md#delivery-disposition-claims-and-settlement)
+separates forced async execution from the default blocking `bg_wait` claim.
+A bounded Pi turn-boundary guard prompts for missing awaited results before
+settlement. Explicit `follow_up` completion can trigger a separate hidden Pi
+input on the live parent, never a synthetic user dispatch. Reopening a loaded
+parent can resume deferred live admissions. Historical results cannot wake a
+model after eviction or restart; unproven results remain for operator review. The administrative workload and retention GETs
 are presentation projections: they coalesce concurrent scans and serve immutable
 JSON DTOs. Workload has a two-second freshness TTL and may serve stale data for at
 most ten seconds; retention preview has a thirty-second freshness TTL and may serve

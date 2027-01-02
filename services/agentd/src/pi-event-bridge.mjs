@@ -1,3 +1,4 @@
+import { AWAITED_GUARD_FAILURE_ENTRY } from './awaited-guard.mjs';
 import { randomUUID } from "node:crypto";
 import { codemodeTraceResult, isCodemodeTool, nestedCallTrace, redactedNestedResult } from "./nested-call-trace.mjs";
 
@@ -160,6 +161,12 @@ export function handlePiEvent(conv, event, emit, createId = randomUUID) {
         conv.current.terminalError = String(event.message.errorMessage ?? "Provider request failed");
       } else {
         conv.current.terminalError = null;
+      }
+      break;
+    }
+    case "entry_appended": {
+      if (conv.current && event.entry?.customType === AWAITED_GUARD_FAILURE_ENTRY) {
+        conv.current.terminalError = event.entry.data.error;
       }
       break;
     }

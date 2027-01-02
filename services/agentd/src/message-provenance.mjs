@@ -491,16 +491,30 @@ async function verifyAwaitedClaim(proof, identity, resultsRoot, parentSessionId)
     || createHash('sha256').update(result).digest('hex') !== sidecar.resultSha256) throw new Error('claimed result digest mismatch');
 }
 
-export async function settleCompletedSubagentResults(entries, { resultsRoot, lifecycleRoot, operatorRoot, parentSessionId = null, beforeAck, beforeCustody } = {}) {
+export async function settleCompletedSubagentResults(entries, { resultsRoot, lifecycleRoot, operatorRoot, parentSessionId = null, parentSessionPath = null, assistantIds = null, beforeAck, beforeCustody } = {}) {
   if (!path.isAbsolute(resultsRoot ?? '') || !path.isAbsolute(lifecycleRoot ?? '') || !path.isAbsolute(operatorRoot ?? '')) throw new Error('absolute resultsRoot, lifecycleRoot, and operatorRoot are required');
   const outcomes = [];
   for (const proof of extractCompletedSubagentProofs(entries).values()) {
+    if (assistantIds && !assistantIds.has(proof.piMessageId)) continue;
     try {
       const identity = await resolveProofIdentity(proof, lifecycleRoot);
-      if (proof.kind === 'awaited-claim') await verifyAwaitedClaim(proof, identity, resultsRoot, parentSessionId);
-      else await verifyProofDisposition(identity, 'follow_up', parentSessionId);
+      // Pi can register the verified JSONL path rather than the UUID. Only
+      // accept that exact binding for the same canonical parent and run.
+      const pathBound = parentSessionPath && entries.some(entry => entry.type === 'custom'
+        && entry.customType === 'monika.subagent.run' && entry.data?.sessionId === parentSessionId
+        && entry.data.artifactSessionId === parentSessionPath && entry.data.asyncDir === identity.asyncDir
+        && entry.data.runKey === identity.runKey && entry.data.runId === identity.runId);
+      const parent = pathBound ? parentSessionPath : parentSessionId;
+      if (proof.kind === 'awaited-claim') await verifyAwaitedClaim(proof, identity, resultsRoot, parent);
+      else await verifyProofDisposition(identity, 'follow_up', parent);
       const file = resultPathForIdentity(resultsRoot, identity);
+      const notice = proof.kind === 'follow-up' && entries.findLast(entry => entry.type === 'custom_message'
+        && entry.customType === 'subagent-notify' && Array.isArray(entry.details?.runs)
+        && entry.details.runs.some(row => row.runId === identity.runId && row.asyncDir === identity.asyncDir));
+      const expectedDigest = proof.kind === 'awaited-claim' ? proof.claim.resultSha256
+        : notice?.details?.runs.find(row => row.runId === identity.runId && row.asyncDir === identity.asyncDir)?.resultSha256;
       const acknowledgement = await writeSubagentDeliveryAck({
+        expectedDigest,
         lifecycleRoot, asyncDir: identity.asyncDir, resultsRoot, operatorRoot,
         runId: identity.runId, runKey: identity.runKey, resultFile: file,
         proofKind: proof.kind === 'awaited-claim' ? 'awaited-result-claim-synthesis' : 'canonical-message-provenance',

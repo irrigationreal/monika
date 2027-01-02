@@ -56,6 +56,8 @@ const KNOWN_TOOL_NAMES = new Set([
   'weather',
   'finance',
   'sports',
+  'bg_wait',
+  'subagent_wait',
   'spawn_agent',
   'send_input',
   'wait',
@@ -82,6 +84,8 @@ const READ_TOOL_NAMES = new Set(['read', 'grep', 'find', 'ls', 'read_file', 'lis
 const EXEC_TOOL_NAMES = new Set(['shell_command', 'shell', 'exec_command', 'write_stdin', 'exec']);
 
 const AGENT_TOOL_NAMES = new Set([
+  'bg_wait',
+  'subagent_wait',
   'spawn_agent',
   'send_input',
   'wait',
@@ -416,7 +420,9 @@ export function getToolMiniModel(tool: ToolRunDto): ToolMiniModel {
   } else if (kind === 'agent') {
     const input = parsed.inputJson as Record<string, unknown> | null;
     const lowerName = (name ?? '').toLowerCase();
-    if (lowerName === 'spawn_agent') {
+    if (lowerName === 'bg_wait' || lowerName === 'subagent_wait') {
+      summary = tool.finishedAt ? 'Wait ended' : 'Waiting for background work';
+    } else if (lowerName === 'spawn_agent') {
       const agentType = input?.agent_type ? String(input.agent_type) : '';
       const firstLine = input?.message ? String(input.message).split('\n')[0].trim() : null;
       const isGenericType = !agentType || agentType === 'default' || agentType === 'agent';

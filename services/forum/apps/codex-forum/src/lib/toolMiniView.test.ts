@@ -22,6 +22,12 @@ function makeToolRun(overrides: Partial<ToolRunDto> & Pick<ToolRunDto, 'tool' | 
 }
 
 describe('getToolMiniModel', () => {
+  it.each(['bg_wait', 'subagent_wait'])('labels %s without implying successful completion', name => {
+    const wait = makeToolRun({ tool: 'exec', command: `${name} {"id":"worker"}`, finishedAt: null });
+    expect(getToolMiniModel(wait)).toMatchObject({ kind: 'agent', summary: 'Waiting for background work' });
+    expect(getToolMiniModel({ ...wait, finishedAt: wait.startedAt }).summary).toBe('Wait ended');
+  });
+
   describe('Pi-style capitalised tool names', () => {
     it('parses Bash command from Pi-format exec tool', () => {
       const model = getToolMiniModel(

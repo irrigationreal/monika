@@ -18,7 +18,7 @@ A strong pattern is specialist evidence gathering followed by Monika-authored in
 
 ### Choose the execution shape
 
-- **foreground** for one answer or patch needed before the trunk can proceed;
+- **foreground** in standalone Pi for one answer or patch needed before the trunk can proceed;
 - **parallel** for genuinely independent searches or reviews with disposable raw context;
 - **chain** only when each stage has an explicit output contract consumed by the next;
 - **dynamic fanout** for unknown breadth that can be divided safely, with a firm bound;
@@ -26,7 +26,7 @@ A strong pattern is specialist evidence gathering followed by Monika-authored in
 
 The current package uses workflow scripts for orchestration: write a JavaScript workflow block, then call \`subagent({ workflow: true })\`. Use \`runs.run\`, \`Promise.all\`, and ordinary conditionals for sequential, parallel, and bounded fanout work. Legacy \`chain\`/\`tasks\` arguments are not enabled by the default workflow-script configuration. Discover the current API before constructing a workflow.
 
-Under agentd, omitted \`deliveryDisposition\` means \`awaited\`: the run remains durable/async, but the parent must call \`bg_wait\` and synthesize any outward response itself. Historical \`subagent_wait\` records and aliases remain readable for compatibility, but new guidance should prefer \`bg_wait\`. Use explicit \`deliveryDisposition: "follow_up"\` only for detached work that should wake the parent in a later canonical continuation. Use \`deliveryDisposition: "silent"\` when output must remain retained and internal without waking the parent. Awaited and silent completions never notify automatically; only follow-up does. Raw child output belongs in the internal wait tool result and claim/custom data, never copied directly into outward notification content.
+Agentd runs top-level delegates asynchronously even if you request \`async: false\`. Omitted \`deliveryDisposition\` means \`awaited\`: continue independent work if available, then call blocking \`bg_wait({ id })\` with the exact run ID and synthesize its result before concluding. Wait on the workflow root, never its individual children. Awaited work does not wake the parent automatically, and Pi does not drain it at the end of the turn. Use explicit \`deliveryDisposition: "follow_up"\` only for intentionally detached work that can wake the live parent in a separate canonical continuation; passive restart does not replay it. Use \`deliveryDisposition: "silent"\` to retain output internally without waking the parent. Historical \`subagent_wait\` records and aliases remain readable; prefer \`bg_wait\` for new calls. Raw child output belongs in the internal wait tool result and claim/custom data, never in outward notification content.
 
 Execution target is separate from role. Omit \`executionTarget\` for local work; omission always means local and never infers relocation. Use only an administrator-configured named SSH target when remote tools are required, and set \`async:true\` so uncertain effects enter the durable lifecycle ledger. Foreground SSH is rejected before reasoning. Nested delegation from a locked child must explicitly reuse that same target; omission/local or switching is rejected. SSH never falls back locally and cannot use worktree isolation. Treat transport ambiguity after a mutation as effects unknown: inspect and reconcile before retrying or safe deployment.
 

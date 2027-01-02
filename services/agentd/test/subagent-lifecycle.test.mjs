@@ -362,7 +362,7 @@ test('foreign-session result claims are rejected before causal attribution', asy
   assert.equal(accepted, false); assert.deepEqual(lifecycle.consumeCausalMetadata().resultClaims, []);
 });
 
-test('pending explicit path-bound follow_up recovery stays passive until open reconciliation and emits once', async (t) => {
+test('historical path-bound follow_up never replays on open, even with terminal artifacts', async (t) => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'agentd-follow-up-recover-')); t.after(() => rm(root, { recursive: true, force: true }));
   const resultsRoot = path.join(root, 'async-subagent-results'); const asyncDir = path.join(root, 'async-subagent-runs', 'follow-restart');
   await mkdir(resultsRoot, { recursive: true }); await mkdir(asyncDir, { recursive: true });
@@ -381,10 +381,8 @@ test('pending explicit path-bound follow_up recovery stays passive until open re
     { active: false, deliveryState: 'unproven', deliveryDisposition: 'follow_up', runKey: 'top:follow-restart' },
   ]);
   assert.equal(bus.emitted.some((event) => event.name === 'subagent:async-complete'), false, 'attach/startup remains passive');
-  assert.deepEqual(await lifecycle.recoverPendingFollowUps(), { recovered: 1 });
-  assert.deepEqual(await lifecycle.recoverPendingFollowUps(), { recovered: 0 });
-  const recovered = bus.emitted.filter((event) => event.name === 'subagent:async-complete');
-  assert.equal(recovered.length, 1); assert.equal(recovered[0].data.runKey, 'top:follow-restart'); assert.equal(recovered[0].data.triggerTurn, true);
+  await lifecycle.recoverPendingFollowUps();
+  assert.equal(bus.emitted.some(event => event.name === 'subagent:async-complete'), false);
 });
 
 test('explicit stop uses the public V1 RPC and never mutates lifecycle files', async () => {
@@ -950,4 +948,44 @@ test('legacy chat quarantine requires the exact canonical gate refusal, matching
   assert.equal((await run()).execution_state,'quarantined');
   await rm(path.join(root,'operator-resolutions.jsonl'));
   assert.equal((await run()).blocking,true);
+});
+
+test('live notification requires exact matching artifacts, rejects child, cancelled and already notified work', async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'live-notice-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const conv = conversation(); const lifecycle = new SubagentLifecycle({ lifecycleRoot: root });
+  await lifecycle.attach(conv);
+  const asyncDir = path.join(root, 'async-subagent-runs', 'root');
+  const resultFile = path.join(root, 'async-subagent-results', 'root.json');
+  await mkdir(asyncDir, { recursive: true }); await mkdir(path.dirname(resultFile));
+  const identity = { runId: 'root', lifecycleArtifactVersion: 5, asyncDir, sessionId: conv.sessionPath, state: 'complete', deliveryDisposition: 'follow_up' };
+  assert.ok(lifecycle.onStarted(identity));
+  const run = lifecycle.findRun('root');
+  await writeFile(path.join(asyncDir, 'launch.json'), JSON.stringify(identity));
+  await writeFile(path.join(asyncDir, 'status.json'), JSON.stringify(identity));
+  for (const invalid of [{ sessionId: 'other' }, { parentWorkflowRunId: 'parent' }, { deliveryDisposition: 'silent' }, { runKey: 'nested:other:root' }]) {
+    await writeFile(resultFile, JSON.stringify({ ...identity, ...invalid }));
+    assert.equal(await lifecycle.followUpMessage(run), null);
+  }
+  await writeFile(resultFile, JSON.stringify({ ...identity, output: 'actual result' }));
+  const message = await lifecycle.followUpMessage(run);
+  assert.match(message.content, /actual result/); assert.equal(message.display, false);
+  const marker = path.join(asyncDir, 'host-cancellation.json');
+  await writeFile(marker, '{}'); assert.equal(await lifecycle.followUpMessage(run), null);
+  await rm(marker);
+  conv.session.sessionManager.appendCustomMessageEntry(message.customType, message.content, false, message.details);
+  assert.equal(await lifecycle.followUpMessage(run), null);
+});
+
+test('settlement refuses result replacement after a live notification', async t => {
+  const lifecycleRoot = await mkdtemp(path.join(os.tmpdir(), 'notice-digest-'));
+  t.after(() => rm(lifecycleRoot, { recursive: true, force: true }));
+  const asyncDir = path.join(lifecycleRoot, 'async-subagent-runs', 'review');
+  const resultsRoot = path.join(lifecycleRoot, 'async-subagent-results');
+  await mkdir(asyncDir, { recursive: true }); await mkdir(resultsRoot);
+  await writeFile(path.join(resultsRoot, 'review.json'), 'replacement');
+  await assert.rejects(writeSubagentDeliveryAck({ lifecycleRoot, asyncDir, resultsRoot, runId: 'review',
+    operatorRoot: path.join(lifecycleRoot, 'operator'), expectedDigest: '0'.repeat(64),
+    proofKind: 'canonical-message-provenance', proofReference: 'proof:assistant' }), /digest mismatch/);
+  await assert.rejects(access(path.join(asyncDir, 'delivery-ack.json')), { code: 'ENOENT' });
 });

@@ -89,14 +89,15 @@ becomes a durable observation. Provenance comes before narrative compression.
 
 ## Execution shapes
 
-The parent may run:
+The parent may choose:
 
-- one foreground specialist for a result needed immediately;
+- one specialist for a result needed immediately (foreground in standalone Pi,
+  an awaited async run under agentd);
 - parallel read-only specialists for independent evidence or review;
 - a chain when one stage has an explicit output contract consumed by the next;
 - bounded dynamic fanout when the work breadth is not known in advance;
 - persistent asynchronous work when the parent can continue safely without the
-  result and delivery must survive process restart.
+  result. Artifacts survive restart; live wake authority does not.
 
 Parallel writers must not mutate the same worktree. Use one writer in the active
 worktree or deliberate isolated worktrees.
@@ -146,7 +147,8 @@ run directory and an active Pi response turn. The package verifies the persisted
 mapping before starting a runner or workflow. Awaited and follow-up settlement
 checks the pre-adoption session path against the artifacts. Promotion cannot
 move the file with outstanding work. Forum origins still require turn, topic
-and post. A synchronous gate refusal records an instance-bound not-started
+and post. For path-bound Forum results the canonical run mapping must bind
+the exact JSONL path to that session UUID, run key and directory. A synchronous gate refusal records an instance-bound not-started
 status with no effects or delivery; missing or inconsistent evidence is not
 proof that a child never started.
 
@@ -175,14 +177,33 @@ supervisor authority.
 
 ## Delivery disposition, claims, and settlement
 
-Every run chooses one durable delivery disposition:
+Agentd forces asynchronous execution even for `async: false`. Its tool
+instructions and launch receipts describe **delivery** separately. Standalone
+Pi's native wake and headless auto-drain do not apply under agentd. Host sessions
+use current declarations instead of pinning stale guidance across upgrades.
 
-- `awaited` means the parent synchronously claimed an exact result and must
-  synthesize it into a later visible canonical assistant before settlement;
-- `follow_up` means completion is pending until an explicit parent continuation
-  runs; agentd never wakes a recovered parent automatically;
-- `silent` means no public continuation is expected and fabricated follow-up
+- `awaited` (default): do independent work, then call blocking `bg_wait({ id })`
+  on each required top-level run and synthesize the result before concluding.
+  A workflow owns its children. Neither a status check nor a progress reply
+  claims a result. A normal model stop with unclaimed, confirmed launches
+  triggers up to two hidden `turn_end` reminders in that same execution. If the
+  model still stops, agentd reports a turn error and retains the evidence. This
+  guard yields to queued input, supervisor decisions, cancellation and Pi's
+  own error/retry handling. It does not evaluate prose or rerun tasks.
+- `follow_up`: deliberately detach work. Agentd checks terminal evidence,
+  including the workflow child ledger, before admitting a hidden `subagent-notify`
+  message to the live parent. It reads bounded evidence from the exact result
+  rather than trusting event content. User work takes priority. The continuation
+  uses the normal session mutation gate, ownership and branch checks, waits for
+  idle, and respects cancellation and deployment drain. Ambiguous delivery,
+  unknown effects and missing evidence leave results retained, not replayed.
+- `silent`: retain the result without waking the parent. Fabricated follow-up
   provenance cannot settle it.
+
+A live completion is admitted at most once. Reopening a still-loaded parent can
+resume pending live delivery. Loading a historical session does not reauthorize
+work: after eviction or restart, reconcile existing proofs and review unproven
+results explicitly. A user may have integrated the result manually in the meantime.
 
 A **claim** transfers the exact identity-bound result into parent custody for
 synthesis. It does not prove public delivery. **Settlement** happens later, only
@@ -191,7 +212,7 @@ assistant item (or the disposition's explicit non-public terminal rule). Result
 bytes and claim sidecars remain retained when any identity, digest, ordering, or
 visibility link is missing.
 
-Agentd records origin and disposition in the canonical parent JSONL. A native
+Agentd records origin and disposition in the canonical parent JSONL. An agentd-owned
 `follow_up` continuation is item-adjacent, attributed as `subagent-completion`,
 and projected beneath its originating forum post when available. Earlier ordinary
 assistant siblings remain ordinary. Grouped notifications may carry several run
