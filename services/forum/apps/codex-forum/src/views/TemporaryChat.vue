@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 
 import ChatComposer from '../components/ChatComposer.vue';
+import ChatSignal from '../components/ChatSignal.vue';
 import RenderedContent from '../components/RenderedContent.vue';
 import { useMarkdown } from '../composables/useMarkdown';
 import { useTemporaryChat } from '../composables/useTemporaryChat';
@@ -175,12 +176,12 @@ onUnmounted(() => {
           >
         </article>
       </div>
-      <div v-else-if="!compact" class="chat-start">
-        <strong>{{ loading ? 'Loading…' : id ? 'Conversation unavailable' : 'New conversation' }}</strong
-        ><span v-if="!id"
-          >Choose a workspace or let your message suggest one. Nothing is posted until you create a thread.</span
-        >
-      </div>
+      <template v-else-if="!compact">
+        <div v-if="loading || id" class="chat-status" role="status">
+          {{ loading ? 'Loading…' : 'Conversation unavailable' }}
+        </div>
+        <ChatSignal v-else :sending="!!busy" />
+      </template>
       <div v-if="active || current?.memoryEdits || current?.tools?.length || !follow" class="chat-row chat-activity">
         <span v-if="active" role="status">● Monika is working…</span
         ><span v-if="current?.memoryEdits">Memory updates: {{ current.memoryEdits }}</span>

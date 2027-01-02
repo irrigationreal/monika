@@ -108,19 +108,17 @@
 .mobile-history {
   display: none;
 }
+.chat-status,
 .chat-start {
   flex: 1;
   display: grid;
-  align-content: center;
-  gap: 6px;
-  max-width: 34em;
-  margin: auto;
+  place-content: center;
+  justify-items: center;
+  text-align: center;
+  gap: 12px;
   color: var(--text-secondary);
-  padding: 20px;
-}
-.chat-start strong {
-  font-size: 18px;
-  color: var(--text-primary);
+  font-size: 14px;
+  padding: 12px;
 }
 .chat-compose {
   background: var(--bg-surface-alt);
@@ -160,6 +158,9 @@
 .chat-meta .retention,
 .chat-heading button:first-of-type {
   margin-left: auto;
+}
+.chat-meta .retention {
+  text-wrap: balance;
 }
 .chat-meta,
 .chat-activity,
@@ -363,12 +364,6 @@
   .chat-meta .retention {
     margin-left: 0;
   }
-  .chat-start {
-    padding: 10px;
-  }
-  .chat-start strong {
-    font-size: 16px;
-  }
 }
 @media (max-height: 520px) {
   .chat-compose textarea {
@@ -396,12 +391,6 @@
 }
 .chat-bar a:focus-visible {
   outline-color: currentColor;
-}
-.chat-start {
-  border-left: 3px solid var(--brand-primary-light);
-  background: var(--bg-surface-alt);
-  margin-inline: clamp(12px, 10%, 120px);
-  align-self: center;
 }
 @media (max-width: 360px) {
   .chat-bar strong {
