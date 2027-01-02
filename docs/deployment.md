@@ -760,6 +760,12 @@ change and let the operator reconnect after a safe recreation.
 
 ## Temporary Chat settings
 
+Choose the site fallback under **Admin → Chat Settings**. Configure project
+vocabulary under **Admin → Forums**; neither is seeded. The forum model catalog
+uses `CODEX_FORUM_AGENT_MODEL` for the site default. Check the resolved Compose
+value, not just the forum env file. Temporary sessions enable auto-compaction
+without changing the global Pi configuration.
+
 The Monika service accepts `MONIKA_CHAT_RETENTION_DAYS` (positive number, default
 `7`, measured from last send) and `MONIKA_CHAT_TITLE_MODEL` (optional
 `provider/model` for suggested thread titles). With no override, agentd looks for a

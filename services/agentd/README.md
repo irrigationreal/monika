@@ -12,7 +12,10 @@ memory or execution service.
 
 `POST /v1/temporary-chat` is an internal endpoint for the trusted forum service,
 not a browser API. Agentd owns owner-scoped recents, creation, reads, send/steer,
-stop, title suggestions, deletion, expiry and promotion. See the [chat lifecycle](../../docs/forum.md#temporary-monika-chat)
+stop, title suggestions, deletion, expiry and promotion. Temporary sessions opt
+into automatic compaction. Snapshot activity describes the response, not the
+safety barrier: use the active flag and lifecycle checks for mutations. The forum
+must strip tool names and bounded trace metadata for non-admins. See the [chat lifecycle](../../docs/forum.md#temporary-monika-chat)
 and [deployment settings](../../docs/deployment.md#temporary-chat-settings).
 
 ## Boundaries

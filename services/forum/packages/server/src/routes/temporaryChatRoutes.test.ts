@@ -39,7 +39,9 @@ it('atomically switches the site default without disclosing private terms or ass
     registerTemporaryChatRoutes(
       app,
       createAccessHelpers(app, store),
-      { temporaryChat: async () => ({ chats: [] }) } as unknown as EchsClient,
+      {
+        temporaryChat: async () => ({ chats: [], tools: ['internal'], traceGroup: 'secret', trace: [] }),
+      } as unknown as EchsClient,
       null,
       store
     );
@@ -57,6 +59,15 @@ it('atomically switches the site default without disclosing private terms or ass
       chatContext: { ...policy, fallback: false },
     });
     expect(res.body).not.toContain('hidden');
+    const read = await app.inject({
+      method: 'POST',
+      url: '/temporary-chat',
+      headers: { authorization: 'Bearer test-context' },
+      payload: { action: 'read', id: crypto.randomUUID(), forumId: open.id },
+    });
+    expect(read.statusCode).toBe(200);
+    for (const result of [res, read])
+      for (const field of ['trace', 'traceGroup', 'tools']) expect(result.json()).not.toHaveProperty(field);
   } finally {
     await app.close();
     db.close();

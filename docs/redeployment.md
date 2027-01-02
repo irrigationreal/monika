@@ -85,6 +85,16 @@ The script intentionally orchestrates only Docker and coordinated image selectio
 
 ### Uncertain-run repair
 
+For a legacy temporary chat stuck at registration, inspect the canonical
+subagent tool result and launch identity. Only the exact historical pre-spawn
+origin refusal is recoverable with the offline agentd helper
+`resolveLegacyChatRefusal({root, sessionFile, runId, runnerProcessInstanceId, entryId, reason})`
+in `services/agentd/src/subagent-lifecycle.mjs`. Use the supervisor runtime root,
+absolute temporary JSONL path and error entry ID. Independently verify no runner,
+child effects or pending output first. This writes an audited operator quarantine,
+not a process-terminal record. Reconcile the original cancellation and verify the
+workload and chat. Never use a timeout or a missing PID as evidence of refusal.
+
 Normal reconciliation never deletes or fabricates process proof. If a legacy or damaged run remains uncertain after runtime/PID reconciliation, inspect it with `GET /v1/admin/subagents`. The loopback-only `POST /v1/admin/subagents/<run-id>/quarantine` endpoint is an audited last resort: it requires the exact runner process-instance ID and a non-empty operator reason, refuses a matching live process, writes `operator-resolution.json`, and appends `operator-resolutions.jsonl`. Quarantine preserves all diagnostics. It is not part of normal autodeploy and must only follow independent process verification.
 
 A terminal remote run with `effects_state: "unknown"` is quiescent but remains a deployment blocker until its mutation effects are investigated. After inspecting the target and operation evidence, an operator may post `{ "effects_state": "none"|"confirmed", "reason": "..." }` to `/v1/admin/subagents/<run-id>/resolve-effects`. The endpoint rejects active, uncertain, legacy, and conflicting already-resolved runs, then writes an audited `effects-resolution.json` attestation; an identical lost-response retry is idempotent. `none` means the investigation proved that the attempted operation made no change; `confirmed` means its resulting changes have been identified. Neither value asserts that those changes are desirable—review or revert them separately before redeployment.

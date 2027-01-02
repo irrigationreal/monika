@@ -236,7 +236,12 @@ async function attachMockApi(context: BrowserContext, state: MockState): Promise
         ...updates,
         updatedAt: state.nextTimestamp()
       };
-      state.adminForums = state.adminForums.map((item) => (item.id === forumId ? updatedForum : item));
+      state.adminForums = state.adminForums.map((item) => {
+        if (item.id === forumId) return updatedForum;
+        if (updates.chatContext?.fallback && item.chatContext?.fallback)
+          return { ...item, chatContext: { ...item.chatContext, fallback: false } };
+        return item;
+      });
       state.forums = state.forums.map((item) => (item.id === forumId ? adminForumToForum(updatedForum) : item));
       await fulfillJson(200, updatedForum);
       return;
@@ -533,6 +538,43 @@ test('admin navigation stays contained, linkable, and lazy on mobile', async ({ 
   await page.goto('/admin?section=not-a-section');
   await expect(page).toHaveURL('/admin');
   await expect(page.getByRole('link', { name: 'Forums' })).toHaveAttribute('aria-current', 'page');
+});
+
+test('admin can replace an archived chat fallback from the global settings', async ({ page }) => {
+  const state = buildMockState({ admin: true });
+  const root = state.adminForums[0]!;
+  root.chatContext = { enabled: false, terms: ['root'], fallback: false };
+  state.adminForums.push({
+    ...root,
+    id: 'archived-chat-default',
+    name: 'Old Chat Default',
+    status: 'archived',
+    chatContext: { enabled: true, terms: ['old'], fallback: true },
+  });
+  await seedAuth(page.context(), state.authToken);
+  await attachMockApi(page.context(), state);
+  await page.goto('/admin?section=chat');
+  const context = page.getByLabel('Default working context');
+  await expect(context).toHaveValue('archived-chat-default');
+  await expect(page.getByText('The current default is archived', { exact: false })).toBeVisible();
+  await context.selectOption(root.id);
+  const save = page.getByRole('button', { name: 'Save default context' });
+  await save.click();
+  await expect(page.getByRole('status').filter({ hasText: 'Default working context saved.' })).toBeVisible();
+  expect(state.adminForums.find((forum) => forum.id === root.id)?.chatContext).toEqual({
+    enabled: false,
+    terms: ['root'],
+    fallback: true,
+  });
+  expect(state.adminForums.filter((forum) => forum.chatContext?.fallback)).toHaveLength(1);
+  await expect(context).toHaveValue(root.id);
+  await page.getByRole('link', { name: 'Manage forum keywords' }).click();
+  await expect(page.getByRole('row', { name: /E2E Root Forum/ })).toContainText('Default chat context');
+  await page.getByRole('link', { name: 'Chat Settings' }).click();
+  await context.selectOption('');
+  await save.click();
+  await expect(page.getByText('No default is configured.', { exact: false })).toBeVisible();
+  expect(state.adminForums.filter((forum) => forum.chatContext?.fallback)).toHaveLength(0);
 });
 
 test('admin manages forums with validation, edits, and archive status', async ({ page }) => {

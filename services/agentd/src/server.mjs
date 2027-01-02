@@ -1,3 +1,4 @@
+import { chatPresentation } from './chat-presentation.mjs';
 import { temporaryChats, adoptionFor } from './temporary-chat.mjs';
 import http from "node:http";
 import net from "node:net";
@@ -1219,7 +1220,9 @@ async function settleCanonicallyAppliedSubagentResults(conv) {
       resultsRoot: SUBAGENT_RESULTS_ROOT,
       lifecycleRoot: SUBAGENT_LIFECYCLE_ROOT,
       operatorRoot: SUBAGENT_OPERATOR_ROOT,
-      parentSessionId: conv.piSessionId,
+      // Temporary chat launches, status, claims and results all carry the
+      // verified pre-adoption JSONL path, not a forum dispatch session ID.
+      parentSessionId: conv.temporaryChat ? conv.sessionPath : conv.piSessionId,
     },
   );
   for (const outcome of outcomes) {
@@ -1245,11 +1248,11 @@ async function bindConversation(conv) {
     const reconciliation = handleProvenanceEvent(conv, event, {
       consumeCausalMetadata: () => conv.subagentLifecycle.consumeCausalMetadata(),
     });
+    if (reconciliation?.assistantUtterances.length) void settleCanonicallyAppliedSubagentResults(conv);
     if (reconciliation && conv.current) {
       conv.current.piMessageId = reconciliation.assistantPiMessageId;
       conv.current.assistantUtterances = reconciliation.assistantUtterances;
       conv.current.userMappings = reconciliation.userMappings;
-      if (reconciliation.assistantUtterances.length) void settleCanonicallyAppliedSubagentResults(conv);
     }
     try {
       handlePiEvent(conv, event, emit);
@@ -1262,6 +1265,7 @@ async function bindConversation(conv) {
 async function conversationFromRuntime(runtime, cwd) {
   const sessionManager = runtime.session.sessionManager;
   const conv = {
+    temporaryChat: path.dirname(path.dirname(sessionManager?.getSessionFile?.() ?? '')) === chats.temporary,
     id: runtime.session.sessionId,
     piSessionId: sessionManager?.getSessionId?.() ?? runtime.session.sessionId,
     sessionPath: sessionManager?.getSessionFile?.() ?? null,
@@ -1448,7 +1452,8 @@ async function openConversation(opts = {}) {
       if (manager.getSessionId?.() !== sessionInfo.id || manager.getSessionFile?.() !== sessionInfo.path) {
         throw new SessionResolutionError('session_identity_mismatch', 'reopened canonical session identity changed');
       }
-      const runtime = await createRuntime(cwd, manager, opts);
+      const temporary = path.dirname(path.dirname(sessionInfo.path)) === chats.temporary;
+      const runtime = await createRuntime(cwd, manager, temporary ? { ...opts, auto_compact: true } : opts);
       const conv = await conversationFromRuntime(runtime, cwd);
       await conv.subagentLifecycle.recoverPendingFollowUps();
       return conv;
@@ -1590,10 +1595,13 @@ function chatActive(record) {
 }
 async function closeChat(record) {
   const snapshot = await subagentSnapshot();
+  const chatFile = path.join(chats.temporary, record.id, record.file);
+  const cancellation = await subagentCancellation.latestForSession(record.sessionId, chatFile);
+  if (cancellation && cancellation.state !== "stopped") throw new Error("Chat cancellation unresolved");
   if (
     snapshot.runs.some(
       (run) =>
-        run.parent_session_id === record.sessionId &&
+        (run.parent_session_id === record.sessionId || run.parent_session_path === chatFile) &&
         (run.blocking ||
           run.effects_state === 'unknown' ||
           ['pending', 'unproven'].includes(run.delivery_state)),
@@ -1652,6 +1660,7 @@ const chats = temporaryChats({
         pi_session_path: file,
         pi_session_id: record.sessionId,
         cwd: record.cwd,
+        auto_compact: true,
         chatInstructions: body.instructions,
       });
       if (!conv || conv.sessionPath !== file || draining) throw new Error('Chat unavailable');
@@ -1661,7 +1670,7 @@ const chats = temporaryChats({
       incrementPendingMutations(conv);
       try {
         conv.chatFailure = false;
-        if (body.action !== 'steer') await applySessionConfig(conv, body);
+        if (body.action !== 'steer') await applySessionConfig(conv, { ...body, auto_compact: true });
         const attachment = await prepareAttachmentsForPrompt(conv, body.attachments);
         let text = body.text;
         if (body.attachments?.length) {
@@ -1701,19 +1710,22 @@ const chats = temporaryChats({
       );
       return cancellationPublic(result);
     },
-    snapshot(file, record) {
+    async snapshot(file, record, cancellation) {
+      const conv = conversations.get(record.sessionId);
+      if (!cancellation && record.cancellation && record.cancellation !== 'stopped') {
+        const session = await directSession(file, record.sessionId);
+        const operation = await subagentCancellation.latestForSession(record.sessionId, file);
+        if (session && operation && operation.state !== 'stopped') {
+          cancellation = await withMutableSessionOperation(record.sessionId, () => reconcileCancellationOperation(session, operation));
+        } else if (operation) cancellation = operation;
+      }
+      if (conv && hasActiveBackgroundWork(conv) && !conv.session.isStreaming) {
+        await conv.subagentLifecycle.reconcileArtifacts(await subagentSnapshot());
+      }
       const branch = SessionManager.open(file).getBranch();
-      const failed = branch.findLast((e) => e.type === 'message')?.message?.stopReason === 'error';
-      const tools = branch
-        .filter((e) => e.message?.role === 'toolResult' && !e.message.isError)
-        .map((e) => e.message.toolName);
       return {
         messages: this.messages(file, branch),
-        failure: failed || Boolean(conversations.get(record.sessionId)?.chatFailure),
-        memoryEdits: tools.filter((t) =>
-          ['remember', 'correct_observation', 'retract_observation'].includes(t),
-        ).length,
-        tools: tools.slice(-8),
+        ...chatPresentation(branch, conv, chatActive(record), cancellation?.state ?? record.cancellation),
       };
     },
     messages(file, branch = SessionManager.open(file).getBranch()) {

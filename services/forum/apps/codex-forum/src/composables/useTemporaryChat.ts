@@ -17,6 +17,8 @@ function newDraft() {
   return reactive({
     text: '',
     manual: '',
+    model: '',
+    reasoning: undefined as Thinking,
     file: undefined as File | undefined,
     upload: '',
     pending: undefined as { id: string; forumId: string; text: string; file: File | undefined } | undefined,
@@ -50,7 +52,9 @@ export function useTemporaryChat(compact: boolean) {
   const contexts = shallowRef<ChatContextOption[]>([]);
   const current = shallowRef<TemporaryChatResponse>();
   const selected = computed(() => current.value?.chat ?? chats.value.find((c) => c.id === id.value));
-  const active = computed(() => !!selected.value?.active);
+  const active = computed(
+    () => !!selected.value?.active || current.value?.activity === 'stopping' || current.value?.activity === 'uncertain'
+  );
   const loading = ref(false),
     busy = ref(''),
     error = ref(''),
@@ -78,11 +82,11 @@ export function useTemporaryChat(compact: boolean) {
           .map((c) => (c.id === chat.id ? result.chat! : c))
           .sort((a, b) => b.updated - a.updated);
       }
-      if (result.chat?.active) timer = window.setTimeout(() => void read(epoch), 1300);
+      if (active.value && result.activity !== 'uncertain') timer = window.setTimeout(() => void read(epoch), 1300);
     } catch (e) {
       if (epoch !== generation) return;
       report(e);
-      if (chat.active) timer = window.setTimeout(() => void read(epoch), 5000);
+      if (active.value) timer = window.setTimeout(() => void read(epoch), 5000);
     }
   }
   async function load() {
@@ -145,6 +149,12 @@ export function useTemporaryChat(compact: boolean) {
     const forumId = chat?.forumId ?? options?.forumId;
     const d = draft.value;
     if (!forumId || busy.value || loading.value || d.locked || (id.value && !chat)) return;
+    if (
+      active.value &&
+      action !== 'stop' &&
+      !(action === 'send' && (current.value?.activity ?? 'responding') === 'responding')
+    )
+      return;
     const text = d.text.trim();
     if (action === 'send' && (!text || !contexts.value.some((f) => f.id === forumId))) return;
     if (
@@ -155,7 +165,7 @@ export function useTemporaryChat(compact: boolean) {
     if (action === 'promote' && !title.value.trim()) return;
     const key = { id: chat?.id ?? d.pending?.id ?? createClientOperationId(), forumId };
     const epoch = invalidate();
-    busy.value = action === 'title' ? 'Suggesting title…' : 'Working…';
+    busy.value = action === 'stop' ? 'Stopping…' : action === 'title' ? 'Suggesting title…' : 'Working…';
     error.value = '';
     d.locked = true;
     let submitted = false;
@@ -198,6 +208,11 @@ export function useTemporaryChat(compact: boolean) {
       );
       if (action === 'send') Object.assign(d, newDraft());
       if (epoch !== generation) return;
+      if (action === 'stop' && result.chat) {
+        current.value = result;
+        if (active.value && result.activity !== 'uncertain') timer = window.setTimeout(() => void read(epoch), 2000);
+        return;
+      }
       if (action === 'title') {
         title.value = result.title || chat!.preview;
         promoting.value = true;

@@ -323,6 +323,7 @@ export class SubagentLifecycle {
     this.conv = null; this.unsubscribes = []; this.completions = [];
     this.eventBus = null; this.earlyEvents = []; this.pendingContinuation = null; this.pendingResultClaims = [];
     this.recoveredFollowUps = new Set();
+    this.temporaryChatTurnId = null;
   }
   findRun(id, key = null, asyncDir = null) {
     const matches = [...(this.conv?.subagents?.runs?.values?.() ?? [])]
@@ -432,20 +433,25 @@ export class SubagentLifecycle {
     const key = identity?.runKey ?? string(data.runKey) ?? id;
     const existing = this.findRun(id, identity?.runKey ?? null);
     if (existing) { existing.deliveryDisposition = disposition; existing.runKey ??= identity?.runKey ?? null; return true; }
-    const origin = originFor(this.conv);
+    // Only the host's temporary-chat reopen path can opt in. No browser or
+    // extension-supplied topic, session or turn IDs establish this origin.
+    const origin = this.conv.temporaryChat
+      ? (this.temporaryChatTurnId ? { kind: 'temporary-chat', sessionId: this.conv.piSessionId, turnId: this.temporaryChatTurnId } : null)
+      : originFor(this.conv);
+    if (!origin) return false;
     const run = {
       runId: id, runKey: identity?.runKey ?? string(data.runKey), sessionId: this.conv.piSessionId,
       artifactSessionId: sessionId, asyncDir: path.resolve(asyncDir), state: 'running', executionState: 'active', active: true,
       deliveryDisposition: disposition, deliveryState: 'pending', claimState: 'unclaimed', origin,
       originUtteranceId: origin.postId ?? null, startedAt: this.now(), completedAt: null,
     };
-    this.conv.subagents.runs.set(key, run);
     this.conv.session.sessionManager.appendCustomEntry(SUBAGENT_RUN_CUSTOM_TYPE, {
       version: SUBAGENT_RUN_VERSION, runId: id, runKey: run.runKey ?? null, sessionId: this.conv.piSessionId,
       artifactSessionId: run.artifactSessionId, asyncDir: run.asyncDir, deliveryDisposition: disposition,
       deliveryState: run.deliveryState, claimState: run.claimState, origin: run.origin,
       originUtteranceId: run.originUtteranceId, startedAt: run.startedAt,
     });
+    this.conv.subagents.runs.set(key, run);
     return true;
   }
   onComplete(value) {
@@ -494,6 +500,9 @@ export class SubagentLifecycle {
     run.processTerminal = record(value); run.executionState = 'terminal'; run.active = false; run.completedAt = this.now(); return true;
   }
   handleSessionEvent(event) {
+    // An agent_start owns the entire response, including tools and steers.
+    // A synthetic subagent follow-up also starts a fresh Pi agent run.
+    if (this.conv?.temporaryChat && event?.type === 'agent_start') this.temporaryChatTurnId = randomUUID();
     const message = event?.message;
     if (event?.type === 'message_start' && message?.role === 'custom' && message.customType === 'subagent-notify') {
       const suppliedRows = message.details?.runs;
@@ -530,7 +539,10 @@ export class SubagentLifecycle {
         origins: completions.map((item) => ({ runId: item.runId, ...(item.runKey ? { runKey: item.runKey } : {}), ...item.origin })),
       } : null;
     }
-    if (event?.type === 'agent_settled') this.pendingContinuation = null;
+    if (event?.type === 'agent_settled') {
+      this.pendingContinuation = null;
+      this.temporaryChatTurnId = null;
+    }
   }
   continuation() { return this.pendingContinuation; }
   consumeCausalMetadata() {
@@ -572,7 +584,8 @@ export class SubagentLifecycle {
         ]);
         const result = JSON.parse(resultBytes.bytes.toString('utf8'));
         const matches = (value) => record(value) && value.lifecycleArtifactVersion >= 5
-          && (value.runId ?? value.id) === run.runId && value.sessionId === this.conv.piSessionId
+          && (value.runId ?? value.id) === run.runId && sessionMatches(this.conv, value.sessionId)
+          && launch?.sessionId === value.sessionId
           && value.asyncDir === identity.asyncDir && value.deliveryDisposition === 'follow_up'
           && (value.runKey === undefined || value.runKey === identity.runKey);
         if (!matches(launch) || !matches(status) || !matches(result)) continue;
@@ -770,6 +783,14 @@ async function classifyRunDirectory(asyncDir, { lifecycleRoot = path.dirname(asy
   const expectedInstanceId = launch?.runnerProcessInstanceId ?? null;
   const operatorQuarantined = operatorResolution?.version === 1 && operatorResolution.action === 'quarantine'
     && operatorResolution.runId === id && string(operatorResolution.runnerProcessInstanceId) === expectedInstanceId;
+  // Older hosts never wrote status for an origin refusal. Only a separately
+  // audited operator finding can account for the missing delivery in that case.
+  const legacyRefusal = operatorQuarantined && operatorResolution.kind === 'legacy-chat-origin-refusal'
+    && launch?.state === 'registered' && launch.mode === 'single' && launch.pid === undefined && !status && !proof
+    && string(operatorResolution.entryId) && operatorAudit.some(entry =>
+      entry.kind === operatorResolution.kind && entry.action === 'quarantine' && entry.version === 1
+      && entry.runId === id && entry.runnerProcessInstanceId === expectedInstanceId
+      && entry.entryId === operatorResolution.entryId && entry.resolvedAt === operatorResolution.resolvedAt);
   const auditedEffects = auditedEffectsResolution(effectsResolution, id, operatorAudit);
   const operatorEffectsState = auditedEffects?.effectsState ?? null;
   const logicalTerminal = status ? !ACTIVE_STATES.has(status.state) && status.state !== 'unknown' : false;
@@ -780,8 +801,22 @@ async function classifyRunDirectory(asyncDir, { lifecycleRoot = path.dirname(asy
   const effectsState = workflowMode
     ? (operatorEffectsState ?? (status?.lifecycleArtifactVersion >= 4 ? status.effectsState : 'unknown'))
     : (operatorEffectsState ?? (status?.lifecycleArtifactVersion >= 4 ? status.effectsState : null));
+  // A synchronous origin-gate refusal occurs before the runner spawn or
+  // workflow body, so there is no process, effects or result to reconcile.
+  // A failed tool response or an abandoned registration alone is not proof.
+  const originRejected = launch?.state === 'registered' && launch.pid === undefined && statusRaw?.pid === undefined
+    && status?.lifecycleArtifactVersion >= 5 && status.state === 'failed'
+    && status.asyncDir === launch.asyncDir && status.deliveryDisposition === launch.deliveryDisposition
+    && (!workflowMode || (workflowSteps?.length === 0 && workflowLedger?.children.length === 0))
+    && status.executionState === 'interrupted' && status.outcomeState === 'failed'
+    && status.effectsState === 'none' && status.deliveryState === 'settled'
+    && expectedInstanceId && proof?.version === 1 && proof?.state === 'not-started'
+    && proof.reason === 'host-origin-rejected' && proof.runId === id
+    && proof.runnerProcessInstanceId === expectedInstanceId;
   let executionState = 'uncertain'; let blocking = true; let reason = null;
-  if (operatorQuarantined) { executionState = 'quarantined'; blocking = false; reason = `operator-quarantine:${string(operatorResolution.reason) ?? 'no-reason'}`; }
+  if (operatorQuarantined && (operatorResolution.kind !== 'legacy-chat-origin-refusal' || legacyRefusal)) { executionState = 'quarantined'; blocking = false; reason = `operator-quarantine:${string(operatorResolution.reason) ?? 'no-reason'}`; }
+  else if (originRejected) { executionState = 'interrupted'; blocking = false; reason = 'host-origin-rejected'; }
+  else if (proof?.reason === 'host-origin-rejected') reason = 'invalid-host-origin-rejection';
   else if (workflowMode) {
     // No host PID is invented from status. Missing owner, malformed ledger,
     // nonterminal steps, and host/effects uncertainty all remain blocking.
@@ -832,12 +867,13 @@ async function classifyRunDirectory(asyncDir, { lifecycleRoot = path.dirname(asy
     && string(deliveryAck.proofKind) && string(deliveryAck.proofReference);
   let trustedDeliveryAck = false;
   if (validDeliveryAck && operatorRoot) trustedDeliveryAck = await trustedDeliveryAcknowledgement(operatorRoot, deliveryAck, deliveryAckRecord.bytes).catch(() => false);
-  const deliveryState = resultPending ? 'pending' : trustedDeliveryAck ? 'settled' : 'unproven';
+  const deliveryState = resultPending ? 'pending' : trustedDeliveryAck || originRejected ? 'settled' : legacyRefusal ? 'operator-resolved' : 'unproven';
   const outcomeState = status?.outcomeState ?? (logicalTerminal ? (status?.state === 'complete' ? 'succeeded' : 'unknown') : 'pending');
   return { run_id: id, run_key: identity.runKey, scope: identity.scope, root_run_id: identity.rootRunId,
     result_path: resultFile, result_file: resultFile,
     state: status?.state ?? safeState(launch?.state), lifecycle_artifact_version: status?.lifecycleArtifactVersion ?? null,
-    execution_state: executionState, outcome_state: outcomeState, effects_state: effectsState, delivery_state: deliveryState,
+    execution_state: executionState, outcome_state: outcomeState,
+    effects_state: reason === 'invalid-host-origin-rejection' ? 'unknown' : effectsState, delivery_state: deliveryState,
     deliveryDisposition: status?.deliveryDisposition ?? (DELIVERY_DISPOSITIONS.has(launch?.deliveryDisposition) ? launch.deliveryDisposition : 'follow_up'),
     effects_resolution: operatorEffectsState ? auditedEffects : null, execution_target: status?.executionTarget ?? null,
     blocking, reason, parent_session_id: launch?.sessionId ?? status?.sessionId,
@@ -1150,6 +1186,39 @@ export async function quarantineLifecycleRun({ lifecycleRoot, runId: requestedRu
   const pid = Number.isInteger(status?.pid) ? status.pid : Number.isInteger(launch?.pid) ? launch.pid : null;
   if (current.execution_state === 'active' || (pid && await (processInspector ?? processAlive)(pid, launch))) throw new Error('refusing to quarantine a live runner');
   const resolution = { version: 1, action: 'quarantine', runId: id, runnerProcessInstanceId: expected, reason: operatorReason, resolvedAt: Date.now() };
+  return publishQuarantine(root, asyncDir, resolution);
+}
+
+// Explicit offline operator action only. The legacy package wrote the run ID
+// into a synchronous tool error from the gate before spawn. Never infer this
+// finding from a timeout, missing PID, or generic failed tool invocation.
+export async function resolveLegacyChatRefusal({ root, sessionFile, runId: id, runnerProcessInstanceId, entryId, reason }) {
+  if (!string(reason) || !string(entryId) || !string(runnerProcessInstanceId) || !string(id)
+    || !/^[a-zA-Z0-9_-]+$/.test(id) || !path.isAbsolute(root) || !path.isAbsolute(sessionFile)
+    || path.basename(path.dirname(path.dirname(sessionFile))) !== '.temporary-chats') throw Error('invalid operator input');
+  const asyncDir = path.join(root, 'async-subagent-runs', id);
+  const launch = await readJson(path.join(asyncDir, 'launch.json'));
+  const entries = (await fs.readFile(sessionFile, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+  const index = entries.findIndex(entry => entry.id === entryId);
+  const result = entries[index], mapping = entries[index - 1], call = entries[index - 2];
+  const text = result?.message?.content?.[0]?.text?.split('\n').at(-1);
+  const expected = "Failed to start async run '" + id + "': Host did not durably register this async launch with a valid turn/topic/post origin; child start, result claims, and delivery are refused until a new launch can be reconciled.";
+  if (index < 3 || entries[0].type !== 'session' || !string(entries[0].id)
+    || result.parentId !== mapping.id || mapping.parentId !== call.id || mapping.customType !== SUBAGENT_RUN_CUSTOM_TYPE
+    || mapping.data?.runId !== id || mapping.data.sessionId !== entries[0].id || mapping.data.asyncDir !== asyncDir
+    || mapping.data.artifactSessionId !== sessionFile || mapping.data.origin?.turnId !== null
+    || call.message?.role !== 'assistant' || !call.message.content.some(part => part.type === 'toolCall'
+      && part.name === 'subagent' && part.id === result.message?.toolCallId)
+    || result.message?.role !== 'toolResult' || result.message.toolName !== 'subagent' || !result.message.isError || text !== expected
+    || launch.runId !== id || launch.asyncDir !== asyncDir || launch.sessionId !== sessionFile || launch.mode !== 'single'
+    || launch.runnerProcessInstanceId !== runnerProcessInstanceId || launch.pid !== undefined || launch.state !== 'registered'
+    || (await fs.readdir(asyncDir)).some(name => !['control','launch.json','run-fanout-budget.json','host-cancellation.json'].includes(name))
+    || (await fs.readdir(path.join(root, 'async-subagent-results'))).some(name => name.includes(id))) throw Error('legacy refusal not proven');
+  return publishQuarantine(root, asyncDir, { version: 1, action: 'quarantine', kind: 'legacy-chat-origin-refusal',
+    runId: id, runnerProcessInstanceId, entryId, reason, resolvedAt: Date.now() });
+}
+
+async function publishQuarantine(root, asyncDir, resolution) {
   const file = path.join(asyncDir, 'operator-resolution.json'); const tmp = `${file}.${process.pid}.tmp`;
   await fs.writeFile(tmp, `${JSON.stringify(resolution, null, 2)}\n`, { mode: 0o600 });
   try {

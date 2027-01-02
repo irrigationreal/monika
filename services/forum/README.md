@@ -435,7 +435,7 @@ For full deployment guidance, see `docs/DEPLOYMENT.md`.
   `/admin?section=<section>` links (the Forums section uses canonical `/admin`), and unknown section values fall back to
   Forums. Admin section data is loaded on demand; wide management tables scroll inside their labelled table regions
   rather than widening the page. Logged-in users can access the Developer Portal under `/developers`, API docs under
-  `/docs/api`, legacy member rooms under `/rooms`, and [temporary Monika Chat](../../docs/forum.md#temporary-monika-chat) under `/chat`. Configure automatic context matching in Admin → Forums (create or edit a forum).
+  `/docs/api`, legacy member rooms under `/rooms`, and [temporary Monika Chat](../../docs/forum.md#temporary-monika-chat) under `/chat`. Choose the fallback in Admin → Chat Settings and edit matching terms in Admin → Forums.
 - The UI and browser SDK use same-origin first-party cookie sessions for JSON, uploads, and EventSource. API keys and
   impersonation tokens are bearer credentials for automation; bearer-authenticated SSE requires a caller-provided
   authorization-capable EventSource transport and never uses query-string credentials.

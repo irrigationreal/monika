@@ -393,7 +393,7 @@ index cace862..0fada7c 100644
  			registerParentTools();
  			poll();
 diff --git a/src/runs/background/async-execution.ts b/src/runs/background/async-execution.ts
-index b6ca691..e93c272 100644
+index b6ca691..07cae02 100644
 --- a/src/runs/background/async-execution.ts
 +++ b/src/runs/background/async-execution.ts
 @@ -18,7 +18,7 @@ import { assertClaudeCodeModelScope, isClaudeCodeAdapterId, resolveClaudeCodeOve
@@ -409,7 +409,7 @@ index b6ca691..e93c272 100644
  import { recoveryDescriptorPath } from "../shared/run-launch-folder.ts";
  import { assertRequiredChildExtensionsAdmitted, resolveRequiredChildExtensions, writeRetainedRequiredChildExtensions, type RequiredChildExtensionSnapshot } from "../../shared/required-child-extensions.ts";
  import { DEFAULT_WAIT_TOOL_NAME, waitToolName } from "../../shared/wait-tool-name.ts";
-+import { assertHostOriginRegistered, hostIsDraining, hostLifecycleFields, hostOwnsResultDelivery, linuxProcessStartTicks, readRuntimeEpoch, resolveDeliveryDisposition, type DeliveryDisposition } from "../../shared/monika-host.ts";
++import { assertHostOriginRegistered, hostIsDraining, hostLifecycleFields, hostOwnsResultDelivery, linuxProcessStartTicks, persistHostOriginRejection, readRuntimeEpoch, resolveDeliveryDisposition, type DeliveryDisposition } from "../../shared/monika-host.ts";
 +import { assertExecutionTargetWorktreeCompatible, resolveExecutionTarget, type ExecutionTarget } from "../shared/execution-target.ts";
  
  const require = nodeModule.createRequire(import.meta.url);
@@ -460,7 +460,7 @@ index b6ca691..e93c272 100644
  	const hasRevivalLease = typeof (cfg as { revivalLease?: unknown }).revivalLease === "object";
  	const launchBarrierToken = hasRevivalLease ? undefined : runnerProcessInstanceId;
  	// A broker launcher may start the runner outside its own process, even under another kernel, so the
-@@ -747,7 +756,25 @@ function spawnRunner(cfg: object, suffix: string, cwd: string, initialStatus: Om
+@@ -747,6 +756,32 @@ function spawnRunner(cfg: object, suffix: string, cwd: string, initialStatus: Om
  	const launcher = (cfg as { launcher?: RunnerLauncher }).launcher;
  	const bootId = launcher ? undefined : currentBootId();
  	const launchConfig = { ...cfg, runnerProcessInstanceId, ...(launchBarrierToken ? { launchBarrierToken } : {}), ...(bootId ? { bootId } : {}), ...(waitToolName() !== DEFAULT_WAIT_TOOL_NAME ? { waitToolName: waitToolName() } : {}) };
@@ -479,14 +479,21 @@ index b6ca691..e93c272 100644
 +			registeredAt: Date.now(),
 +		});
 +	}
++	// Only failures from this gate prove no runner started; do not apply this
++	// terminal proof to failures or timeouts after the spawn boundary.
++	try {
++		onRegistered?.();
++	} catch (error) {
++		if (hostOwnsResultDelivery() && typeof launchIdentity.id === "string" && typeof launchIdentity.asyncDir === "string" && typeof launchIdentity.sessionId === "string") {
++			persistHostOriginRejection({ asyncDir: launchIdentity.asyncDir, runId: launchIdentity.id, sessionId: launchIdentity.sessionId,
++				runnerProcessInstanceId, disposition: launchDisposition, status: initialStatus, error });
++		}
++		throw error;
++	}
  	writePrivateAtomicJson(cfgPath, launchConfig);
-+	// The host must durably capture the originating turn before any child process
-+	// can start reasoning. launch.json and the runner config are both on disk now.
-+	onRegistered?.();
  	const command = binaryHost ?? nodeExecutable;
  	const launchForStartup = launchConfig as typeof launchConfig & { asyncDir?: unknown; id?: unknown; sessionId?: unknown; completionOwnerId?: unknown; revivalLease?: unknown };
- 	const launchAsyncDir = typeof launchForStartup.asyncDir === "string" ? launchForStartup.asyncDir : undefined;
-@@ -828,6 +855,22 @@ function spawnRunner(cfg: object, suffix: string, cwd: string, initialStatus: Om
+@@ -828,6 +863,22 @@ function spawnRunner(cfg: object, suffix: string, cwd: string, initialStatus: Om
  		});
  		let observedProcessExit: { exitCode: number | null; signal: NodeJS.Signals | null } | undefined;
  		proc.once("exit", (exitCode, signal) => { observedProcessExit = { exitCode, signal }; });
@@ -509,7 +516,7 @@ index b6ca691..e93c272 100644
  		const processClosed = new Promise<{ exitCode: number | null; signal: NodeJS.Signals | null }>((resolve) => {
  			proc.once("close", (exitCode, signal) => {
  				observedProcessExit ??= { exitCode, signal };
-@@ -1111,6 +1154,14 @@ export function buildAsyncRunnerSteps(id: string, params: AsyncRunnerStepBuildPa
+@@ -1111,6 +1162,14 @@ export function buildAsyncRunnerSteps(id: string, params: AsyncRunnerStepBuildPa
  		const requestedMachine = s.machine ?? launchMachine ?? a.machine;
  		const externalRunner = a.runner?.type === "external-cli" || a.runner?.type === "external-job";
  		const externalRunnerType = a.runner?.type;
@@ -524,7 +531,7 @@ index b6ca691..e93c272 100644
  		const machineUnsupported = formatHerdrMachineRunnerUnsupported({ machine: requestedMachine, agentName: a.name, runnerType: a.runner?.type, adapter: a.runner?.type === "external-cli" ? a.runner.adapter : undefined, worktree: s.worktree });
  		if (machineUnsupported) throw new AsyncStartValidationError(machineUnsupported);
  		const launcherError = runnerLauncherPlacementError(a, requestedMachine);
-@@ -1293,6 +1344,7 @@ export function buildAsyncRunnerSteps(id: string, params: AsyncRunnerStepBuildPa
+@@ -1293,6 +1352,7 @@ export function buildAsyncRunnerSteps(id: string, params: AsyncRunnerStepBuildPa
  			throw new AsyncStartValidationError(`Agent '${a.name}' uses runner.type='${externalRunnerType}', which cannot enforce native Pi child permission rules.`);
  		}
  		return {
@@ -532,7 +539,7 @@ index b6ca691..e93c272 100644
  			parentSessionId: launchParentSessionId,
  			...(ctx.parentSessionFile ? { parentSessionFile: ctx.parentSessionFile } : {}),
  			permissionRules,
-@@ -1508,6 +1560,10 @@ export function executeAsyncChain(
+@@ -1508,6 +1568,10 @@ export function executeAsyncChain(
  	id: string,
  	params: AsyncChainParams,
  ): AsyncExecutionResult | Promise<AsyncExecutionResult> {
@@ -543,7 +550,7 @@ index b6ca691..e93c272 100644
  	const {
  		chain,
  		agents,
-@@ -1628,11 +1684,17 @@ export function executeAsyncChain(
+@@ -1628,11 +1692,17 @@ export function executeAsyncChain(
  		}
  		return "agent" in step ? [childIntercomTarget(step.agent, childTargetIndex++)] : [undefined];
  	}) : undefined;
@@ -564,7 +571,7 @@ index b6ca691..e93c272 100644
  	const initialParallelGroups: AsyncParallelGroupStatus[] = [];
  	let initialFlatIndex = 0;
  	for (let stepIndex = 0; stepIndex < eventChain.length; stepIndex++) {
-@@ -1656,6 +1718,7 @@ export function executeAsyncChain(
+@@ -1656,6 +1726,7 @@ export function executeAsyncChain(
  		spawnResultOrPromise = spawnRunner(
  			{
  				id,
@@ -572,7 +579,7 @@ index b6ca691..e93c272 100644
  				steps,
  				resultPath: inheritedNestedRoute ? nestedResultsPath(inheritedNestedRoute.rootRunId, id) : resultFilePath(DIRS.results, id),
  				cwd: runnerCwd,
-@@ -1707,7 +1770,9 @@ export function executeAsyncChain(
+@@ -1707,7 +1778,9 @@ export function executeAsyncChain(
  			runnerCwd,
  			{
  				lifecycleArtifactVersion: SUBAGENT_LIFECYCLE_ARTIFACT_VERSION,
@@ -582,7 +589,7 @@ index b6ca691..e93c272 100644
  				...(ctx.currentSessionId ? { sessionId: ctx.currentSessionId } : {}),
  				...(initialCompletionOwnerId ? { completionOwnerId: initialCompletionOwnerId } : {}),
  				completionOwnerProcess,
-@@ -1725,6 +1790,16 @@ export function executeAsyncChain(
+@@ -1725,6 +1798,16 @@ export function executeAsyncChain(
  			launchParentSessionId,
  			(proof) => emitProcessTerminalEvent(ctx, proof),
  			(runnerProcessInstanceId) => params.activeAsyncCapacity?.markStarted(runnerProcessInstanceId),
@@ -599,7 +606,7 @@ index b6ca691..e93c272 100644
  		);
  	} catch (error) {
  		params.activeAsyncCapacity?.rollback();
-@@ -1817,7 +1892,8 @@ export function executeAsyncChain(
+@@ -1817,7 +1900,8 @@ export function executeAsyncChain(
  			}
  		}
  		ctx.pi.events.emit(SUBAGENT_ASYNC_STARTED_EVENT, {
@@ -609,7 +616,7 @@ index b6ca691..e93c272 100644
  			id,
  			pid: spawnResult.pid,
  			sessionId: ctx.currentSessionId,
-@@ -1853,7 +1929,7 @@ export function executeAsyncChain(
+@@ -1853,7 +1937,7 @@ export function executeAsyncChain(
  
  	return {
  		content: [{ type: "text", text: formatAsyncStartedMessage(`Async ${resultMode}: ${chainDesc} [${id}]`, ctx.interactive === true) }],
@@ -618,7 +625,7 @@ index b6ca691..e93c272 100644
  	};
  	};
  	return spawnResultOrPromise instanceof Promise ? spawnResultOrPromise.then(finishSpawnResult) : finishSpawnResult(spawnResultOrPromise);
-@@ -1867,6 +1943,10 @@ export function executeAsyncSingle(
+@@ -1867,6 +1951,10 @@ export function executeAsyncSingle(
  	id: string,
  	params: AsyncSingleParams,
  ): AsyncExecutionResult | Promise<AsyncExecutionResult> {
@@ -629,7 +636,7 @@ index b6ca691..e93c272 100644
  	const {
  		agent,
  		ctx,
-@@ -1934,6 +2014,18 @@ export function executeAsyncSingle(
+@@ -1934,6 +2022,18 @@ export function executeAsyncSingle(
  	}
  	const runnerCwd = resolveChildCwd(ctx.cwd, cwd);
  	const requestedMachine = params.machine ?? agentConfig.machine;
@@ -648,7 +655,7 @@ index b6ca691..e93c272 100644
  	const machineUnsupported = formatHerdrMachineRunnerUnsupported({ machine: requestedMachine, agentName: agentConfig.name, runnerType: agentConfig.runner?.type, adapter: agentConfig.runner?.type === "external-cli" ? agentConfig.runner.adapter : undefined, worktree: params.worktree });
  	if (machineUnsupported) return formatAsyncStartError("single", machineUnsupported);
  	// Refuse before the runner starts; the placed launch would refuse only after the run exists.
-@@ -2151,6 +2243,9 @@ export function executeAsyncSingle(
+@@ -2151,6 +2251,9 @@ export function executeAsyncSingle(
  	const launchThinking = resolveEffectiveThinking(selectedModel, effectiveThinking);
  	const { definitionDigest, launchContractDigest } = resolveLaunchBinding({
  		agent: agentConfig,
@@ -658,7 +665,7 @@ index b6ca691..e93c272 100644
  		task,
  		model: selectedModel,
  		...(fast !== undefined ? { fast } : {}),
-@@ -2179,6 +2274,8 @@ export function executeAsyncSingle(
+@@ -2179,6 +2282,8 @@ export function executeAsyncSingle(
  		version: 1,
  		...(lane ? { lane } : {}),
  		launchContractDigest,
@@ -667,7 +674,7 @@ index b6ca691..e93c272 100644
  		...(extensionBindings ? { extensionBindings } : {}),
  		...(requiredExtensions.length > 0 ? { requiredExtensions } : {}),
  		runFanoutBudget,
-@@ -2252,9 +2349,11 @@ export function executeAsyncSingle(
+@@ -2252,9 +2357,11 @@ export function executeAsyncSingle(
  		spawnResultOrPromise = spawnRunner(
  			{
  				id,
@@ -679,7 +686,7 @@ index b6ca691..e93c272 100644
  						parentSessionId: launchParentSessionId,
  						...(ctx.parentSessionFile ? { parentSessionFile: ctx.parentSessionFile } : {}),
  						permissionRules,
-@@ -2373,7 +2472,9 @@ export function executeAsyncSingle(
+@@ -2373,7 +2480,9 @@ export function executeAsyncSingle(
  			runnerCwd,
  			{
  				lifecycleArtifactVersion: SUBAGENT_LIFECYCLE_ARTIFACT_VERSION,
@@ -689,7 +696,7 @@ index b6ca691..e93c272 100644
  				...(ctx.currentSessionId ? { sessionId: ctx.currentSessionId } : {}),
  				...(initialCompletionOwnerId ? { completionOwnerId: initialCompletionOwnerId } : {}),
  				completionOwnerProcess,
-@@ -2386,13 +2487,21 @@ export function executeAsyncSingle(
+@@ -2386,13 +2495,21 @@ export function executeAsyncSingle(
  				chainStepCount: 1,
  				...(lane ? { lane } : {}),
  				...(launcher ? { launcher } : {}),
@@ -712,7 +719,7 @@ index b6ca691..e93c272 100644
  		);
  	} catch (error) {
  		params.activeAsyncCapacity?.rollback();
-@@ -2449,7 +2558,8 @@ export function executeAsyncSingle(
+@@ -2449,7 +2566,8 @@ export function executeAsyncSingle(
  			}
  		}
  		ctx.pi.events.emit(SUBAGENT_ASYNC_STARTED_EVENT, {
@@ -722,7 +729,7 @@ index b6ca691..e93c272 100644
  			id,
  			pid: spawnResult.pid,
  			sessionId: ctx.currentSessionId,
-@@ -2475,7 +2585,7 @@ export function executeAsyncSingle(
+@@ -2475,7 +2593,7 @@ export function executeAsyncSingle(
  
  	return {
  		content: [{ type: "text", text: formatAsyncStartedMessage(`Async: ${agent} [${id}]`, ctx.interactive === true) }],
@@ -1755,7 +1762,7 @@ index 5f6b97b..634a3e4 100644
  		model: modelArg,
  		...(fast !== undefined ? { fast } : {}),
 diff --git a/src/runs/foreground/subagent-executor.ts b/src/runs/foreground/subagent-executor.ts
-index 7e1ced2..097cc73 100644
+index 7e1ced2..a60b28b 100644
 --- a/src/runs/foreground/subagent-executor.ts
 +++ b/src/runs/foreground/subagent-executor.ts
 @@ -5,7 +5,7 @@ import type { AgentToolResult } from "@earendil-works/pi-agent-core";
@@ -1787,7 +1794,7 @@ index 7e1ced2..097cc73 100644
  import { deriveChildSessionName } from "../../shared/child-session-name.ts";
  import { editDistance, hasSingleAdjacentTransposition } from "../../shared/edit-distance.ts";
  import { waitToolName } from "../../shared/wait-tool-name.ts";
-+import { assertHostOriginRegistered, configuredSessionRoot, hostIsDraining, hostLifecycleFields, hostOwnsResultDelivery, linuxProcessStartTicks, readRuntimeEpoch, resolveDeliveryDisposition, type DeliveryDisposition } from "../../shared/monika-host.ts";
++import { assertHostOriginRegistered, configuredSessionRoot, hostIsDraining, hostLifecycleFields, hostOwnsResultDelivery, linuxProcessStartTicks, persistHostOriginRejection, readRuntimeEpoch, resolveDeliveryDisposition, type DeliveryDisposition } from "../../shared/monika-host.ts";
 +import { aggregateEffectsStates, assertCompositeExecutionTargetShape, assertExecutionTargetAsyncCompatible, assertExecutionTargetWorktreeCompatible, resolveExecutionTarget, validateExecutionTarget, waitForWorkflowChildEffects, type EffectsState, type ExecutionTarget } from "../shared/execution-target.ts";
  
  const MUTATING_MANAGEMENT_ACTIONS = new Set(["command.yield", "command.cancel", "create", "update", "delete", "eject", "disable", "enable", "reset", "grant-spawn-budget", "watchdog.configure", "mission.create", "mission.update", "mission.resolve-decision", "mission.attach-run", "mission.close", "inspector.open", "inspector.close", "project.open", "project.close", "worktree.discard", "worktree.cleanup", "lane.recordMerge", "lane.recordSupersession", "refine", "refine.rollback", "dismiss", "schedule.create", "schedule.pause", "schedule.resume", "schedule.run", "schedule.run-due", "schedule.delete"]);
@@ -1884,19 +1891,44 @@ index 7e1ced2..097cc73 100644
  				const workflowCapabilityCeiling = intersectSubagentCapabilityCeilings(requestParams.capabilityCeiling, resolveCurrentSubagentCapabilityCeiling(ctx.sessionManager.getSessionId() ?? undefined));
  				const completionOwnerId = deps.state.completionOwnerId ?? currentCompletionOwnerId();
  				deps.state.completionOwnerId = completionOwnerId;
-@@ -5820,6 +5851,11 @@ export function createSubagentExecutor(deps: ExecutorDeps): {
+@@ -5820,12 +5851,36 @@ export function createSubagentExecutor(deps: ExecutorDeps): {
  				}
  				try {
  					fs.mkdirSync(asyncDir, { recursive: true });
 +					if (hostOwnsResultDelivery() && currentSessionId) writePrivateAtomicJson(path.join(asyncDir, "launch.json"), {
 +						...hostLifecycleFields("running", deliveryDisposition), runId: workflowRunId, sessionId: currentSessionId,
-+						deliveryDisposition, asyncDir, mode: "workflow", state: "running", runnerProcessInstanceId: workflowProcessInstanceId,
++						deliveryDisposition, asyncDir, mode: "workflow", state: "registered", runnerProcessInstanceId: workflowProcessInstanceId,
 +						processProofKind: "workflow", workflowHostOwner, ...workflowEpoch, registeredAt: startedAt,
 +					});
  					writeRunFanoutBudgetDescriptor(asyncDir, workflowFanoutBudget);
  					if (topLevelAsyncWorkflow) writeWorkflowLaunchRecord(DIRS.async, workflowRunId, workflowLaunchRecord(publicWorkflowLaunch ?? { source: "internal" }, workflowCwd, workflowScriptSourceDigest, currentSessionId, workflowCapabilityCeiling));
  					fs.mkdirSync(DIRS.results, { recursive: true });
-@@ -5834,7 +5870,10 @@ export function createSubagentExecutor(deps: ExecutorDeps): {
+ 				} catch (error) {
+ 					return storageFailure(error);
+ 				}
++				try {
++					deps.pi.events.emit("subagent:async-registering", {
++						lifecycleArtifactVersion: hostOwnsResultDelivery() ? 5 : SUBAGENT_LIFECYCLE_ARTIFACT_VERSION,
++						deliveryDisposition, id: workflowRunId, asyncDir, cwd: workflowCwd,
++						sessionId: currentSessionId ?? undefined, mode: "workflow",
++					});
++					assertHostOriginRegistered(currentSessionId, workflowRunId, asyncDir);
++				} catch (error) {
++					workflowCapacity?.rollback();
++					if (hostOwnsResultDelivery() && currentSessionId) {
++						persistHostOriginRejection({ asyncDir, runId: workflowRunId, sessionId: currentSessionId,
++							runnerProcessInstanceId: workflowProcessInstanceId, disposition: deliveryDisposition,
++							status: { mode: "workflow", startedAt, endedAt: Date.now(), steps: [],
++								workflowGraph: buildWorkflowLaneGraph(workflowRunId, []),
++								workflowChildren: workflowChildSummary({ parentToolCallId: toolCallId, workflowRunId, workflowState: "failed", inventoryComplete: true }),
++							}, error });
++					}
++					return { content: [{ type: "text", text: `Failed to register async workflow origin: ${error instanceof Error ? error.message : String(error)}` }], isError: true, details: { mode: "workflow", results: [] } };
++				}
+ 				const controller = new AbortController();
+ 				deps.state.workflowControllers ??= new Map();
+ 				deps.state.workflowChildStops ??= new Map();
+@@ -5834,7 +5889,10 @@ export function createSubagentExecutor(deps: ExecutorDeps): {
  				workflowCapacity?.markWorkflowStarted();
  				if (workflowCapacity) deps.state.activeAsyncCapacity = getActiveAsyncCapacitySnapshot(currentSessionId, resolveMaxActiveAsyncRunsPerSession(deps.config.maxActiveAsyncRunsPerSession), { liveWorkflowRunIds: new Set(deps.state.workflowControllers.keys()), abandonedSlotReleaseAfterMs: resolveAbandonedSlotReleaseAfterMs(deps.config.capacity?.abandonedSlotReleaseAfterMs) });
  				let status: AsyncStatus = {
@@ -1907,7 +1939,7 @@ index 7e1ced2..097cc73 100644
  					toolCallId,
  					sessionId: currentSessionId ?? undefined,
  					completionOwnerId,
-@@ -5846,9 +5885,10 @@ export function createSubagentExecutor(deps: ExecutorDeps): {
+@@ -5846,9 +5904,10 @@ export function createSubagentExecutor(deps: ExecutorDeps): {
  					cwd: workflowCwd,
  					...(workflowSessionRoot ? { sessionRoot: workflowSessionRoot } : {}),
  					...(requestParams.scheduleOrigin ? { scheduleOrigin: requestParams.scheduleOrigin } : {}),
@@ -1919,7 +1951,7 @@ index 7e1ced2..097cc73 100644
  					...(workflowPreflight ? { preflight: workflowPreflight } : {}),
  					workflow: { trace: [], emits: [], console: [], ...workflowRunEvidence, ...(workflowResource ? { resource: workflowResource.provenance } : {}) },
  					workflowChildren: workflowChildSummary({ parentToolCallId: toolCallId, workflowRunId, workflowState: "running", inventoryComplete: false }),
-@@ -5941,8 +5981,31 @@ export function createSubagentExecutor(deps: ExecutorDeps): {
+@@ -5941,8 +6000,31 @@ export function createSubagentExecutor(deps: ExecutorDeps): {
  				// terminal writes stay fail-fast on purpose: no child work is at risk by then, and
  				// silently dropping a terminal write would leave status.json and the active-run
  				// index pinned at "running" after the result already says complete.
@@ -1951,7 +1983,7 @@ index 7e1ced2..097cc73 100644
  					const liveJob = deps.state.asyncJobs.get(workflowRunId);
  					if (liveJob && (liveJob.status === "complete" || liveJob.status === "failed") && status.state !== "complete" && status.state !== "failed") return;
  					const workflowState = status.state === "complete" ? "completed" : status.state === "failed" || status.state === "rejected" ? "failed" : status.state === "paused" ? "paused" : status.state === "stopped" ? "stopped" : "running";
-@@ -5997,6 +6060,7 @@ export function createSubagentExecutor(deps: ExecutorDeps): {
+@@ -5997,6 +6079,7 @@ export function createSubagentExecutor(deps: ExecutorDeps): {
  				};
  				const writeWorkflowResult = (payload: Record<string, unknown>): boolean => {
  					try {
@@ -1959,24 +1991,7 @@ index 7e1ced2..097cc73 100644
  						let resultPublished = false;
  						settleResultPublication = (published) => { resultPublished = published; };
  						pendingResultPublication = undefined;
-@@ -6043,15 +6107,30 @@ export function createSubagentExecutor(deps: ExecutorDeps): {
- 					indexPersistence.dispose();
- 					return { content: [{ type: "text", text: `Failed to create async workflow storage: ${error instanceof Error ? error.message : String(error)}` }], isError: true, details: { mode: "workflow", results: [] } };
- 				}
-+				try {
-+					deps.pi.events.emit("subagent:async-registering", {
-+						lifecycleArtifactVersion: hostOwnsResultDelivery() ? 5 : SUBAGENT_LIFECYCLE_ARTIFACT_VERSION,
-+						deliveryDisposition, id: workflowRunId, asyncDir, cwd: workflowCwd,
-+						sessionId: currentSessionId ?? undefined, mode: "workflow",
-+					});
-+					assertHostOriginRegistered(currentSessionId, workflowRunId, asyncDir);
-+				} catch (error) {
-+					deps.state.workflowControllers?.delete(workflowRunId);
-+					deps.state.asyncJobs.delete(workflowRunId);
-+					deps.state.fleetJobs?.delete(workflowRunId);
-+					workflowCapacity?.rollback();
-+					return { content: [{ type: "text", text: `Failed to register async workflow origin: ${error instanceof Error ? error.message : String(error)}` }], isError: true, details: { mode: "workflow", results: [] } };
-+				}
+@@ -6046,12 +6129,13 @@ export function createSubagentExecutor(deps: ExecutorDeps): {
  				appendWorkflowEvent({ type: "subagent.workflow.started", ...(workflowArgsDigest ? { argsDigest: workflowArgsDigest } : {}) });
  				try {
  					deps.pi.events.emit(SUBAGENT_ASYNC_STARTED_EVENT, {
@@ -1992,7 +2007,7 @@ index 7e1ced2..097cc73 100644
  						sessionId: currentSessionId ?? undefined,
  						completionOwnerId,
  						mode: "workflow",
-@@ -6204,6 +6283,33 @@ export function createSubagentExecutor(deps: ExecutorDeps): {
+@@ -6204,6 +6288,33 @@ export function createSubagentExecutor(deps: ExecutorDeps): {
  					// can fail next; teardown must not publish the subsequently computed terminal status.
  					persist();
  				};
@@ -2026,7 +2041,7 @@ index 7e1ced2..097cc73 100644
  				void Promise.resolve().then(async () => {
  					const workflowDeadlineAt = timeout === undefined ? undefined : Date.now() + timeout;
  					const workflowResults: SingleResult[] = [];
-@@ -6392,6 +6498,7 @@ export function createSubagentExecutor(deps: ExecutorDeps): {
+@@ -6392,6 +6503,7 @@ export function createSubagentExecutor(deps: ExecutorDeps): {
  							globalConcurrencyLimit: requestParams.globalConcurrencyLimit ?? deps.config.globalConcurrencyLimit,
  							timeoutMs: timeout,
  							signal: controller.signal,
@@ -2034,7 +2049,7 @@ index 7e1ced2..097cc73 100644
  							continueAfterAbortWhenChildrenSettled: (abortError) => {
  								if (!workflowStopCause(abortError)) return false;
  								const activeAsyncChild = [...(deps.state.asyncJobs?.values() ?? [])].some((job) => job.parentWorkflowRunId === workflowRunId && (job.status === "queued" || job.status === "running"));
-@@ -6690,6 +6797,9 @@ export function createSubagentExecutor(deps: ExecutorDeps): {
+@@ -6690,6 +6802,9 @@ export function createSubagentExecutor(deps: ExecutorDeps): {
  						const finalPreflightWarnings = workflowPreflightWarnings(workflowPreflight, partial.trace, { settled: true });
  						const finalPreflightTrace = annotateWorkflowPreflightTrace(partial.trace, workflowPreflight);
  						status = compactOptional<AsyncStatus>({ ...status, state, stopped: stopped || undefined, activityState: pauseForDetached || status.activityState === "needs_attention" ? "needs_attention" : undefined, error: workflowFailureMessage(error, workflowRunId, partial.children), endedAt: Date.now(), workflow: { trace: finalPreflightTrace, emits: partial.emits, console: partial.console, ...(error instanceof WorkflowScriptError && error.errorKind ? { failureKind: error.errorKind } : {}), ...workflowRunEvidence, ...(workflowResource ? { resource: workflowResource.provenance } : {}), ...(finalPreflightWarnings.length ? { preflightWarnings: finalPreflightWarnings } : {}) }, workflowChildren });
@@ -2044,7 +2059,7 @@ index 7e1ced2..097cc73 100644
  						if (pauseForDetached) {
  							const promoted = promotePausedWorkflowIfSettled(status);
  							if (promoted) status = promoted;
-@@ -6728,6 +6838,8 @@ export function createSubagentExecutor(deps: ExecutorDeps): {
+@@ -6728,6 +6843,8 @@ export function createSubagentExecutor(deps: ExecutorDeps): {
  						} catch (error) {
  							console.error(`Failed to close async workflow steer inbox '${asyncDir}':`, error);
  						}
@@ -2053,7 +2068,7 @@ index 7e1ced2..097cc73 100644
  						persistClosed = true;
  						deps.state.workflowControllers?.delete(workflowRunId);
  						deps.state.workflowChildStops?.delete(workflowRunId);
-@@ -7878,6 +7990,19 @@ export function createSubagentExecutor(deps: ExecutorDeps): {
+@@ -7878,6 +7995,19 @@ export function createSubagentExecutor(deps: ExecutorDeps): {
  		const requestedAsync = externalAsyncRequired ? true : effectiveParams.async ?? deps.asyncByDefault;
  		const backgroundRequestedWhileClarifying = (hasChain || hasTasks) && requestedAsync && effectiveParams.clarify === true;
  		const effectiveAsync = requestedAsync && effectiveParams.clarify !== true;
@@ -2539,12 +2554,13 @@ index 5294991..7ae16cb 100644
  			fast: source.fast,
 diff --git a/src/shared/monika-host.ts b/src/shared/monika-host.ts
 new file mode 100644
-index 0000000..0a5cde6
+index 0000000..3f33be4
 --- /dev/null
 +++ b/src/shared/monika-host.ts
-@@ -0,0 +1,146 @@
+@@ -0,0 +1,181 @@
 +import * as fs from "node:fs";
 +import * as path from "node:path";
++import { writePrivateAtomicJson } from "./atomic-json.ts";
 +
 +export type DeliveryDisposition = "awaited" | "follow_up" | "silent";
 +
@@ -2650,6 +2666,33 @@ index 0000000..0a5cde6
 +	return fields;
 +}
 +
++/** Called only at the origin gate, before any runner or workflow body starts. */
++export function persistHostOriginRejection(input: {
++	asyncDir: string; runId: string; sessionId: string; runnerProcessInstanceId: string;
++	disposition: DeliveryDisposition; status: object; error: unknown;
++}): void {
++	writePrivateAtomicJson(path.join(input.asyncDir, "status.json"), {
++		...input.status,
++		...hostLifecycleFields("failed", input.disposition),
++		runId: input.runId,
++		sessionId: input.sessionId,
++		asyncDir: input.asyncDir,
++		state: "failed",
++		lastUpdate: Date.now(),
++		error: input.error instanceof Error ? input.error.message : String(input.error),
++		execution_state: "interrupted",
++		effects_state: "none",
++		delivery_state: "settled",
++		processTerminal: {
++			version: 1,
++			state: "not-started",
++			reason: "host-origin-rejected",
++			runId: input.runId,
++			runnerProcessInstanceId: input.runnerProcessInstanceId,
++		},
++	});
++}
++
 +export function assertHostOriginRegistered(sessionFile: string | undefined, runId: string, asyncDir: string): void {
 +	if (!hostOwnsResultDelivery()) return;
 +	if (!sessionFile || !path.isAbsolute(sessionFile)) throw new Error("Host-owned async launch requires a persisted parent session file for origin registration.");
@@ -2659,23 +2702,30 @@ index 0000000..0a5cde6
 +	} catch (error) {
 +		throw new Error(`Host async origin registration could not be read from '${sessionFile}': ${error instanceof Error ? error.message : String(error)}`);
 +	}
++	const header = entries[0] as { type?: unknown; id?: unknown } | undefined;
 +	const expectedSession = path.resolve(sessionFile);
 +	const expectedDir = path.resolve(asyncDir);
 +	const registered = entries.some((entry) => {
 +		if (!entry || typeof entry !== "object" || Array.isArray(entry)) return false;
 +		const item = entry as { type?: unknown; customType?: unknown; data?: unknown };
 +		if (item.type !== "custom" || item.customType !== "monika.subagent.run" || !item.data || typeof item.data !== "object" || Array.isArray(item.data)) return false;
-+		const data = item.data as { runId?: unknown; artifactSessionId?: unknown; asyncDir?: unknown; origin?: unknown };
++		const data = item.data as { runId?: unknown; sessionId?: unknown; artifactSessionId?: unknown; asyncDir?: unknown; origin?: unknown };
 +		if (data.runId !== runId || typeof data.artifactSessionId !== "string" || path.resolve(data.artifactSessionId) !== expectedSession
 +			|| typeof data.asyncDir !== "string" || path.resolve(data.asyncDir) !== expectedDir
 +			|| !data.origin || typeof data.origin !== "object" || Array.isArray(data.origin)) return false;
-+		const origin = data.origin as { turnId?: unknown; topicId?: unknown; postId?: unknown };
-+		return typeof origin.turnId === "string" && origin.turnId.length > 0
++		const origin = data.origin as { kind?: unknown; sessionId?: unknown; turnId?: unknown; topicId?: unknown; postId?: unknown };
++		if (typeof origin.turnId !== "string" || !origin.turnId.trim()) return false;
++		if (origin.kind === "temporary-chat") {
++			return header?.type === "session" && typeof header.id === "string" && header.id.length > 0
++				&& origin.sessionId === header.id && data.sessionId === header.id
++				&& origin.topicId === undefined && origin.postId === undefined;
++		}
++		return origin.kind === undefined
 +			&& typeof origin.topicId === "string" && origin.topicId.length > 0
 +			&& typeof origin.postId === "string" && origin.postId.length > 0;
 +	});
 +	if (!registered) {
-+		throw new Error("Host did not durably register this async launch with a valid turn/topic/post origin; child start, result claims, and delivery are refused until a new launch can be reconciled.");
++		throw new Error("Host did not durably register this async launch with a valid forum or temporary-chat origin; child start, result claims, and delivery are refused until a new launch can be reconciled.");
 +	}
 +}
 +
@@ -3532,16 +3582,16 @@ index e377b58..fc4083c 100644
  		try {
 diff --git a/test/unit/monika-host.test.ts b/test/unit/monika-host.test.ts
 new file mode 100644
-index 0000000..3e53f26
+index 0000000..d3dafe0
 --- /dev/null
 +++ b/test/unit/monika-host.test.ts
-@@ -0,0 +1,60 @@
+@@ -0,0 +1,98 @@
 +import assert from "node:assert/strict";
 +import * as fs from "node:fs";
 +import * as os from "node:os";
 +import * as path from "node:path";
 +import { describe, it } from "node:test";
-+import { assertHostOriginRegistered, hostOwnsArtifactRetention } from "../../src/shared/monika-host.ts";
++import { assertHostOriginRegistered, hostOwnsArtifactRetention, persistHostOriginRejection } from "../../src/shared/monika-host.ts";
 +
 +describe("Monika host origin registration", () => {
 +	it("uses the synchronously persisted canonical mapping as the event handoff acknowledgement", () => {
@@ -3566,7 +3616,45 @@ index 0000000..3e53f26
 +				type: "custom", customType: "monika.subagent.run",
 +				data: { runId: "run-1", artifactSessionId: sessionFile, asyncDir, origin: { turnId: null, topicId: null, postId: null } },
 +			})}\n`);
-+			assert.throws(() => assertHostOriginRegistered(sessionFile, "run-1", asyncDir), /did not durably register.*valid turn\/topic\/post origin/);
++			assert.throws(() => assertHostOriginRegistered(sessionFile, "run-1", asyncDir), /did not durably register.*valid forum or temporary-chat origin/);
++		} finally {
++			if (previous === undefined) delete process.env.PI_SUBAGENTS_HOST_ACK_RESULTS;
++			else process.env.PI_SUBAGENTS_HOST_ACK_RESULTS = previous;
++			fs.rmSync(root, { recursive: true, force: true });
++		}
++	});
++});
++
++describe("Monika temporary-chat origin and rejection", () => {
++	it("binds the acknowledgement to the session header, rejects mixed/foreign origins and preserves failed pre-spawn proof", () => {
++		const root = fs.mkdtempSync(path.join(os.tmpdir(), "pi-chat-origin-"));
++		const previous = process.env.PI_SUBAGENTS_HOST_ACK_RESULTS;
++		process.env.PI_SUBAGENTS_HOST_ACK_RESULTS = "1";
++		try {
++			const sessionFile = path.join(root, "parent.jsonl");
++			const origin = { kind: "temporary-chat", sessionId: "canonical-chat", turnId: "turn-1" };
++			const register = (value: object, sessionId = origin.sessionId) => fs.writeFileSync(sessionFile, [
++				{ type: "session", id: "canonical-chat" },
++				{ type: "custom", customType: "monika.subagent.run", data: {
++					runId: "run-1", artifactSessionId: sessionFile, sessionId, asyncDir: root, origin: value,
++				} },
++			].map((entry) => JSON.stringify(entry)).join("\n") + "\n");
++			register(origin);
++			assert.doesNotThrow(() => assertHostOriginRegistered(sessionFile, "run-1", root));
++			register({ ...origin, topicId: "not-a-topic" });
++			assert.throws(() => assertHostOriginRegistered(sessionFile, "run-1", root), /did not durably register/);
++			register({ ...origin, sessionId: "other-chat" });
++			assert.throws(() => assertHostOriginRegistered(sessionFile, "run-1", root), /did not durably register/);
++			register(origin, "other-chat");
++			assert.throws(() => assertHostOriginRegistered(sessionFile, "run-1", root), /did not durably register/);
++			persistHostOriginRejection({ asyncDir: root, runId: "run-1", sessionId: sessionFile,
++				runnerProcessInstanceId: "runner-never-started", disposition: "follow_up", status: { mode: "single" }, error: new Error("denied") });
++			const failed = JSON.parse(fs.readFileSync(path.join(root, "status.json"), "utf8"));
++			assert.equal(failed.state, "failed");
++			assert.equal(failed.execution_state, "interrupted");
++			assert.equal(failed.effects_state, "none");
++			assert.equal(failed.delivery_state, "settled");
++			assert.deepEqual(failed.processTerminal, { version: 1, state: "not-started", reason: "host-origin-rejected", runId: "run-1", runnerProcessInstanceId: "runner-never-started" });
 +		} finally {
 +			if (previous === undefined) delete process.env.PI_SUBAGENTS_HOST_ACK_RESULTS;
 +			else process.env.PI_SUBAGENTS_HOST_ACK_RESULTS = previous;
@@ -4524,3 +4612,53 @@ index d4581ec7..66161aca 100644
  	});
  
  	it("preserves custom guidance while trimming built-in legacy chain guidance", () => {
+diff --git a/test/integration/workflow-result-publication.test.ts b/test/integration/workflow-result-publication.test.ts
+index 7e70fab..90fd8bd 100644
+--- a/test/integration/workflow-result-publication.test.ts
++++ b/test/integration/workflow-result-publication.test.ts
+@@ -22,6 +22,45 @@ async function bounded(promise: Promise<unknown>) {
+ 
+ describe("host workflow result publication", { skip: !available }, () => {
+ 	installAsyncExecutionHooks();
++	for (const mode of ["single", "workflow"] as const) it(`settles a ${mode} refused by the durable origin gate before child work`, async () => {
++		const previous = process.env.PI_SUBAGENTS_HOST_ACK_RESULTS;
++		process.env.PI_SUBAGENTS_HOST_ACK_RESULTS = "1";
++		try {
++			const metadata = { type: "session", id: "chat-123" };
++			const sessionFile = path.join(tempDir, "temporary-chat.jsonl");
++			fs.writeFileSync(sessionFile, `${JSON.stringify(metadata)}\n`);
++			const context = makeMinimalCtx(tempDir);
++			context.sessionManager.getSessionFile = () => sessionFile;
++			context.sessionManager.getSessionId = () => metadata.id;
++			const bus = createEventBus();
++			const started: unknown[] = [];
++			let refused: { id: string; asyncDir: string } | undefined;
++			bus.on("subagent:async-registering", (launch) => { refused = launch as typeof refused; });
++			bus.on("subagent:async-started", (launch) => started.push(launch));
++			const executor = createSubagentExecutor!({ pi: { events: bus, getSessionName: () => undefined }, state: { baseCwd: tempDir, currentSessionId: null, asyncJobs: new Map(), foregroundControls: new Map(), lastForegroundControlId: null },
++				config: {}, asyncByDefault: false, tempArtifactsDir: tempDir, getSubagentSessionRoot: () => tempDir, expandTilde: (p: string) => p, discoverAgents: () => ({ agents: [makeAgent("worker")] }),
++			});
++			const params = mode === "workflow" ? { workflowScript: "throw new Error('must not execute');" } : { agent: "worker", task: "must not execute" };
++			const result = await executor.execute("origin-denied", { ...params, async: true, mission: false }, new AbortController().signal, undefined, context);
++			assert.equal(result.isError, true);
++			assert.match(result.content[0]?.text ?? "", /did not durably register/);
++			assert.ok(refused);
++			assert.deepEqual(started, []);
++			const status = JSON.parse(fs.readFileSync(path.join(refused.asyncDir, "status.json"), "utf8"));
++			const launch = JSON.parse(fs.readFileSync(path.join(refused.asyncDir, "launch.json"), "utf8"));
++			assert.equal(status.pid, undefined);
++			assert.equal(status.state, "failed");
++			assert.equal(status.effects_state, "none");
++			assert.equal(status.delivery_state, "settled");
++			assert.equal(status.processTerminal.state, "not-started");
++			assert.equal(status.processTerminal.runnerProcessInstanceId, launch.runnerProcessInstanceId);
++			assert.equal(fs.existsSync(path.join(RESULTS_DIR, `${refused.id}.json`)), false);
++		} finally {
++			if (previous === undefined) delete process.env.PI_SUBAGENTS_HOST_ACK_RESULTS;
++			else process.env.PI_SUBAGENTS_HOST_ACK_RESULTS = previous;
++		}
++	});
++
+ 	it("launches a workflow when the parent tool-call id is multi-kilobyte", async () => {
+ 		const parentToolCallId = `call_abc__thought__${"A".repeat(10_000)}`;
+ 		const executor = createSubagentExecutor!({ pi: { events: createEventBus(), getSessionName: () => undefined }, state: { baseCwd: tempDir, currentSessionId: null, asyncJobs: new Map(), foregroundControls: new Map(), lastForegroundControlId: null },

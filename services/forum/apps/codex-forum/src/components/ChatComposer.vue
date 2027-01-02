@@ -4,7 +4,7 @@ import { computed, nextTick, ref, watch } from 'vue';
 import { useForumState } from '../composables/useForumState';
 import { compileContexts } from '../lib/chatContext';
 
-import type { ChatContextOption } from '@irrigationreal/codex-forum-contracts';
+import type { ChatContextOption, TemporaryChatResponse } from '@irrigationreal/codex-forum-contracts';
 
 import type { Thinking, useTemporaryChat } from '../composables/useTemporaryChat';
 
@@ -13,7 +13,9 @@ const props = defineProps<{
   contexts: ChatContextOption[];
   owner: string;
   fixed: string;
+  session?: TemporaryChatResponse | undefined;
   active: boolean;
+  blocked?: boolean;
   busy: string;
   compact: boolean;
 }>();
@@ -22,26 +24,106 @@ const state = useForumState();
 const area = ref<HTMLTextAreaElement>();
 const settings = ref<HTMLDialogElement>();
 const prefs = 'chat-prefs:' + props.owner;
-const model = ref(''),
-  thinking = ref<Thinking>(),
-  enter = ref(true);
+const enter = ref(true);
+const rememberedModel = ref('');
+const rememberedThinking = ref<Thinking>();
 const levels = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'] as const;
 try {
   const data = JSON.parse(localStorage.getItem(prefs) ?? '{}');
-  if (typeof data.model === 'string') model.value = data.model;
-  if (levels.includes(data.thinking)) thinking.value = data.thinking;
+  // Old preferences saved every edit. Don't turn them into opt-in defaults.
+  if (typeof data.rememberedModel === 'string') rememberedModel.value = data.rememberedModel;
+  if (levels.includes(data.rememberedThinking)) rememberedThinking.value = data.rememberedThinking;
   enter.value = data.enter !== false;
 } catch {
   /* optional preferences */
 }
-watch([model, thinking, enter], () => {
+watch([rememberedModel, rememberedThinking, enter], () => {
   try {
-    localStorage.setItem(prefs, JSON.stringify({ model: model.value, thinking: thinking.value, enter: enter.value }));
+    localStorage.setItem(
+      prefs,
+      JSON.stringify({
+        rememberedModel: rememberedModel.value,
+        rememberedThinking: rememberedThinking.value,
+        enter: enter.value,
+      })
+    );
   } catch {
     /* storage disabled */
   }
 });
-const choice = computed(() => state.modelCatalog.value?.items.find((m) => m.id === model.value));
+const models = computed(() => state.modelCatalog.value?.items ?? []);
+const hasModel = (id: string) => models.value.some((item) => item.id === id);
+const existing = computed(() => !!props.fixed);
+const sessionModel = computed(() => {
+  const session = props.session;
+  return session && 'model' in session && typeof session.model === 'string' ? session.model : '';
+});
+const sessionThinking = computed(() => {
+  const session = props.session;
+  return session && 'reasoning' in session && typeof session.reasoning === 'string' ? session.reasoning : '';
+});
+const siteModel = computed(() => (models.value.length ? (state.defaultModel.value ?? '') : ''));
+const inheritedModel = computed(() =>
+  existing.value ? sessionModel.value : hasModel(rememberedModel.value) ? rememberedModel.value : siteModel.value
+);
+const modelOverride = computed(() => (hasModel(props.draft.model) ? props.draft.model : ''));
+const model = computed(() => modelOverride.value || inheritedModel.value);
+const modelChanged = computed(() => !!modelOverride.value && modelOverride.value !== inheritedModel.value);
+const modelLabel = (id: string) => state.getModelInfo(id)?.label || id;
+const availableThinking = computed(() => {
+  if (!model.value) return [];
+  return state
+    .modelReasoningOptions(model.value)
+    .filter((value): value is (typeof levels)[number] => levels.some((level) => level === value));
+});
+const automaticThinking = computed<Thinking>(() => {
+  // Avoid resetting an existing session's thinking even if its value is no
+  // longer in the catalogue; only suggest a new default when changing model.
+  if (existing.value && !modelChanged.value) return undefined;
+  const options = availableThinking.value;
+  if (
+    !existing.value &&
+    model.value === rememberedModel.value &&
+    rememberedThinking.value &&
+    options.includes(rememberedThinking.value)
+  )
+    return rememberedThinking.value;
+  return options.includes('medium') ? 'medium' : options[0];
+});
+const thinkingOverride = computed(() =>
+  props.draft.reasoning && availableThinking.value.includes(props.draft.reasoning) ? props.draft.reasoning : undefined
+);
+const sessionIsUnchanged = computed(() => existing.value && !modelChanged.value);
+const inheritedThinking = computed(
+  () => automaticThinking.value ?? (sessionIsUnchanged.value ? sessionThinking.value : '')
+);
+const selectedThinking = computed({
+  get: () => thinkingOverride.value,
+  set: (value) => {
+    props.draft.reasoning = value;
+  },
+});
+const thinking = computed(() => selectedThinking.value ?? inheritedThinking.value);
+const thinkingLabel = (level: string) =>
+  level === 'xhigh' ? 'X-High' : level.charAt(0).toUpperCase() + level.slice(1);
+const selectionLabel = computed(() =>
+  [modelLabel(model.value) || 'Model', thinkingLabel(thinking.value)].filter(Boolean).join(' · ')
+);
+function selectModel(event: Event) {
+  props.draft.model = (event.target as HTMLSelectElement).value;
+  props.draft.reasoning = undefined;
+}
+function rememberDefaults() {
+  if (!model.value) return;
+  rememberedModel.value = model.value;
+  rememberedThinking.value = thinkingOverride.value ?? automaticThinking.value;
+}
+function resetDefaults() {
+  rememberedModel.value = '';
+  rememberedThinking.value = undefined;
+  props.draft.model = '';
+  props.draft.reasoning = undefined;
+}
 const classify = computed(() => compileContexts(props.contexts));
 const result = ref(classify.value(''));
 const checking = ref(false);
@@ -72,18 +154,18 @@ watch(
 );
 const status = computed(() => {
   if (props.fixed) return 'Context fixed · ' + (forum.value?.name ?? 'unavailable');
-  if (props.draft.manual) return 'Selected manually';
+  if (props.draft.manual) return forum.value ? 'Selected manually' : 'Selected forum unavailable · choose another';
   if (checking.value) return 'Checking context…';
   const r = result.value;
   if (r.winner) return 'Suggested ' + r.winner.name + ' · matched “' + r.winner.hits.slice(0, 2).join('”, “') + '”';
   return (
     (r.ambiguous ? 'Multiple matches' : props.draft.text ? 'No specific match' : 'Automatic context') +
     ' · ' +
-    (forum.value ? 'default: ' + forum.value.name : 'choose a forum')
+    (forum.value ? 'default: ' + forum.value.name : 'no available default · choose a working context to send')
   );
 });
 function submit() {
-  if (props.draft.locked) return;
+  if (props.blocked || props.draft.locked) return;
   const seen = context.value;
   if (!props.fixed && !props.draft.manual) score();
   if (seen !== context.value) {
@@ -94,8 +176,8 @@ function submit() {
   review.value = false;
   emit('send', {
     forumId: context.value,
-    model: props.active ? '' : (choice.value?.id ?? ''),
-    reasoning: props.active ? undefined : thinking.value,
+    model: props.active ? '' : existing.value ? (modelChanged.value ? modelOverride.value : '') : model.value,
+    reasoning: props.active ? undefined : (thinkingOverride.value ?? automaticThinking.value),
   });
 }
 function key(e: KeyboardEvent) {
@@ -181,8 +263,14 @@ watch(
       >
         ＋
       </button>
-      <button type="button" class="model" aria-label="Model and chat settings" @click="settings?.showModal()">
-        {{ choice?.label || choice?.id || 'Model' }} ▾
+      <button
+        type="button"
+        class="model"
+        :title="selectionLabel"
+        :aria-label="'Model and chat settings: ' + selectionLabel"
+        @click="settings?.showModal()"
+      >
+        {{ selectionLabel }} ▾
       </button>
       <select
         v-if="!fixed"
@@ -195,7 +283,7 @@ watch(
         <option v-for="f of contexts" :key="f.id" :value="f.id">{{ f.name }}</option>
       </select>
       <button v-if="active" type="button" :disabled="draft.locked" @click="emit('stop')">Stop</button>
-      <button class="primary" :disabled="draft.locked || !draft.text.trim() || (!forum && !checking)">
+      <button class="primary" :disabled="blocked || draft.locked || !draft.text.trim() || (!forum && !checking)">
         {{ active ? 'Steer' : 'Send' }}
       </button>
     </div>
@@ -214,19 +302,47 @@ watch(
     <dialog ref="settings" aria-label="Chat settings" closedby="any">
       <h3>Chat settings</h3>
       <label
-        >Model<select v-model="model" :disabled="active">
-          <option value="">Session model</option>
-          <option v-for="m in state.modelCatalog.value?.items" :key="m.id" :value="m.id">{{ m.label || m.id }}</option>
+        >Model<select :value="modelOverride" :disabled="active || draft.locked || !models.length" @change="selectModel">
+          <option value="">
+            {{
+              existing
+                ? 'Session model'
+                : rememberedModel === inheritedModel && inheritedModel
+                  ? 'Remembered model'
+                  : 'Site default'
+            }}{{ inheritedModel ? ' · ' + modelLabel(inheritedModel) : '' }}
+          </option>
+          <option v-for="m in models" :key="m.id" :value="m.id">{{ m.label || m.id }}</option>
         </select></label
       >
       <label
-        >Thinking level<select v-model="thinking" :disabled="active">
-          <option :value="undefined">Session thinking</option>
-          <option v-for="level in levels" :key="level">{{ level }}</option>
+        >Thinking level<select
+          v-model="selectedThinking"
+          :disabled="active || draft.locked || !availableThinking.length"
+        >
+          <option :value="undefined">
+            {{ sessionIsUnchanged ? 'Session thinking' : 'Automatic'
+            }}{{ inheritedThinking ? ' · ' + thinkingLabel(inheritedThinking) : '' }}
+          </option>
+          <option v-for="level in availableThinking" :key="level" :value="level">{{ thinkingLabel(level) }}</option>
         </select></label
       >
       <label><input type="checkbox" v-model="enter" /> Enter sends on desktop (Shift+Enter adds a line)</label>
-      <p>Preferences apply to future messages on this device. Ctrl/⌘+Enter always sends.</p>
+      <p v-if="existing">Model and thinking changes apply to this chat on the next send.</p>
+      <template v-else>
+        <p>Model and thinking changes apply only to this chat unless you save them for new chats on this device.</p>
+        <div class="chat-row">
+          <button :disabled="!model || draft.locked" type="button" @click="rememberDefaults">
+            Remember for new chats
+          </button>
+          <button type="button" :disabled="draft.locked" @click="resetDefaults">Use site defaults</button>
+        </div>
+        <p v-if="rememberedModel" role="status">
+          Saved for new chats: {{ modelLabel(rememberedModel)
+          }}{{ rememberedThinking ? ' · ' + thinkingLabel(rememberedThinking) : '' }}
+        </p>
+      </template>
+      <p>Ctrl/⌘+Enter always sends.</p>
       <p>
         Context selects the workspace and eventual thread destination, not an immediate post. History expires, but
         memories, external actions and backups can outlive it. Private uploads expire separately after one week.

@@ -482,7 +482,7 @@ test.describe('Auth registration and profile flows', () => {
     await expect(page.locator('.vb-welcome-links')).toContainText('Log Out');
     await expect(page.locator('.vb-nav-items a')).toHaveText([
       'Forum Home',
-      'Monika Chat',
+      'Chat',
       'Developers',
       'API Docs',
     ]);
@@ -827,6 +827,18 @@ test('member starts a temporary chat on home and reviews the proposed promotion'
       json: [{ id: 'general', name: 'General', status: 'active', visibility: 'members', threadCount: 0, postCount: 0 }],
     })
   );
+  await page.route('**/api/models', (route) => route.fulfill({
+    json: {
+      defaultModel: 'forum-default',
+      items: [
+        { id: 'alternate', family: 'test', supportsReasoning: false },
+        { id: 'forum-default', label: 'Forum Default', family: 'test', supportsReasoning: true, supportedThinkingLevels: ['medium', 'high'] },
+      ],
+      updatedAt: new Date().toISOString(),
+    },
+  }));
+  let requestedModel: unknown;
+  let requestedThinking: unknown;
   let chat: Record<string, unknown> | undefined;
   await page.route('**/api/temporary-chat', (route) => {
     const body = route.request().postDataJSON();
@@ -851,7 +863,9 @@ test('member starts a temporary chat on home and reviews the proposed promotion'
         },
       });
     if (body.action === 'title') return route.fulfill({ json: { title: 'A small question' } });
-    if (body.action === 'create')
+    if (body.action === 'create') {
+      requestedModel = body.model;
+      requestedThinking = body.reasoning;
       chat = {
         id: body.id,
         forumId: body.forumId,
@@ -860,6 +874,7 @@ test('member starts a temporary chat on home and reviews the proposed promotion'
         active: false,
         preview: body.text,
       };
+    }
     return route.fulfill({
       json: {
         chat,
@@ -897,8 +912,11 @@ test('member starts a temporary chat on home and reviews the proposed promotion'
   await page.setViewportSize({ width: 375, height: 720 });
   await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeInViewport();
 
+  await expect(page.getByRole('button', {name: /Model and chat settings: Forum Default · Medium/})).toBeVisible();
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByRole('log')).toContainText('A small answer');
+  expect(requestedModel).toBe('forum-default');
+  expect(requestedThinking).toBe('medium');
   await expect(page).toHaveURL(/\/chat\/.+/);
   await expect(page.getByRole('log')).toBeInViewport();
   await page.getByRole('button', { name: 'Recent', exact: true }).click();
@@ -909,4 +927,42 @@ test('member starts a temporary chat on home and reviews the proposed promotion'
   await page.getByRole('button', { name: 'Turn into forum thread' }).click();
   await expect(page.getByLabel('Thread title')).toHaveValue('A small question');
   await expect(page.locator('.talk')).toContainText('General (members)');
+});
+
+test('admin can review chat tools and stop background work without steering', async ({ page }) => {
+  const api = new MockAuthApi(test.info().project.use.baseURL ?? 'http://localhost:5173');
+  api.createVerifiedIdentity('Admin', 'chat-admin', 'sharedpass').kind = 'admin';
+  await attachMockApi(page.context(), api);
+  const id = 'f32ce12d-89fa-4a01-95ad-bdcd0bb17e0a';
+  let stops = 0;
+  await page.route('**/api/temporary-chat', (route) => {
+    const action = route.request().postDataJSON().action;
+    if (action === 'stop') stops++;
+    const chat = { id, forumId: 'general', updated: Date.now(), expires: Date.now() + 86400000, active: !stops, preview: 'Example' };
+    const contexts = [{ id: 'general', name: 'General', visibility: 'members', chatContext: { enabled: true, terms: [], fallback: true } }];
+    const timestamp = new Date().toISOString();
+    return route.fulfill({ json: action === 'list' ? { chats: [chat], contexts } : {
+      chat, activity: stops ? 'stopped' : 'background', messages: [{ id: 'm1', role: 'assistant', text: 'Finished', timestamp }],
+      trace: [{ id: 'call', tool: 'read', startedAt: timestamp, finishedAt: timestamp, exitCode: 0, group: 'm1' }],
+    } });
+  });
+  await page.goto('/');
+  await page.locator('.vb-link-btn', { hasText: 'Log In' }).click();
+  await page.locator('.vb-modal input[type="text"]').fill('chat-admin');
+  await page.locator('.vb-modal input[type="password"]').fill('sharedpass');
+  await page.locator('.vb-modal .vb-btn', { hasText: 'Log In' }).click();
+  await expect(page.getByLabel('Message Monika')).toBeVisible();
+  await page.goto('/chat/' + id);
+  await expect(page.getByText('Background work in progress')).toBeVisible();
+  await page.getByLabel('Message Monika').fill('Next');
+  const send = page.getByRole('button', { name: 'Send', exact: true });
+  await expect(send).toBeDisabled();
+  await page.getByRole('button', { name: 'Trace · 1 recent' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Chat trace' });
+  await dialog.locator('.vb-tool-toggle').click();
+  await expect(dialog).toContainText('Inputs and outputs withheld');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Stop work' }).click();
+  await expect(send).toBeEnabled();
+  expect(stops).toBe(1);
 });

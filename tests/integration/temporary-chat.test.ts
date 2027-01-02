@@ -133,6 +133,8 @@ test('temporary Pi history is excluded until adoption, then projects once under 
         result = await chat('read');
       }
       assert.equal(result.messages.at(-1)?.text, 'A real reply.', JSON.stringify(result));
+      assert.equal(result.autoCompact, true);
+      assert.equal(result.activity, "idle");
       assert.equal((await client.listPiSessions())?.sessions.length, 0);
       const meta = JSON.parse(
         await readFile(join(agentDir, 'sessions', '.temporary-chats', key.id, 'chat.json'), 'utf8'),
@@ -154,6 +156,7 @@ test('temporary Pi history is excluded until adoption, then projects once under 
         await new Promise((resolve) => setTimeout(resolve, 100));
         result = await chat('read');
       }
+      assert.equal(result.autoCompact, true);
       assert.equal(result.messages[2].file.id, upload.id);
       assert.equal(result.messages[2].text, 'Follow-up');
       const promoted = await chat('promote', { title: 'Keep this' });

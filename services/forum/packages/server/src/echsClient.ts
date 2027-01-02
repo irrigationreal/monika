@@ -706,8 +706,8 @@ export class EchsClient {
     }
   }
 
-  async temporaryChat(body: Record<string, unknown>): Promise<{ sessionId?: string; tools?: string[] }> {
-    return (await this.request('/v1/temporary-chat', { method: 'POST', body, timeoutMs: 90_000 })) as { sessionId?: string; tools?: string[] };
+  async temporaryChat(body: Record<string, unknown>): Promise<{ sessionId?: string; tools?: string[]; trace?: unknown; traceGroup?: unknown }> {
+    return (await this.request('/v1/temporary-chat', { method: 'POST', body, timeoutMs: 90_000 })) as { sessionId?: string; tools?: string[]; trace?: unknown; traceGroup?: unknown };
   }
 
   async listPiSessions(): Promise<{ sessions: Array<Record<string, unknown>> } | null> {

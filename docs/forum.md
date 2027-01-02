@@ -140,12 +140,30 @@ to publish the exchange.
 
 Use **Recent** on small screens or the sidebar on desktop. On desktop Enter
 sends by default; Shift+Enter inserts a newline. On touch devices use Send.
-Ctrl/Cmd+Enter also sends. The model menu holds device-local, per-user model,
-thinking and keyboard preferences. Unsent text and a single selected file
+Ctrl/Cmd+Enter also sends. The **Chat** link opens Monika Chat. New chats use the forum catalog default
+and Medium thinking where supported. Resuming preserves the session model and
+thinking level. Changing them applies to the next ordinary send, never a steer.
+**Remember for new chats** saves an explicit device-local preference for this
+user; **Use site defaults** clears it. Keyboard preferences are also local. Unsent text and a single selected file
 (picker, drop or paste) stay in tab memory across in-app navigation, not
 reload or logout. While a reply is active, Send becomes Steer.
 
+Temporary sessions automatically compact context on creation and reopen; this
+is independent of the global Pi setting and the eventual thread policy. Context
+usage is an estimate. Compaction, a live response, and background work have
+separate indicators. Stop requests cancellation; wait for confirmation before
+sending again. If termination is uncertain, inspect the workload or retry Stop.
+Pending delegation can still block deletion or publication after a reply ends.
+
+Administrators can open **Trace** for up to 64 recent tool calls, with a live
+preview on larger screens. Chat shows names, times and status, not arguments,
+outputs or hidden reasoning. Members see activity and memory-update counts.
+
 ### Configuring chat context
+
+Use **Admin → Chat Settings** to inspect, replace or clear the single site
+fallback. An archived or inaccessible default cannot route that user's draft.
+Without a usable default, unmatched drafts require manual selection.
 
 In **Admin → Forums**, create or edit a forum and use the Monika Chat fields.
 **Upgrade:** no installation vocabulary or default is seeded. Select one
