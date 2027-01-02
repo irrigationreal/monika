@@ -112,15 +112,12 @@ packages/
 - Developer Portal provides API documentation for logged-in users and API key + impersonation token management for
   admins.
 
-### Theme-safe component styling
+### Interface design and review
 
-Reusable UI surfaces use the semantic tokens defined by `apps/codex-forum/src/styles/theme.css`, such as
-`--bg-surface-alt`, `--bg-surface-hover`, `--text-primary`, `--text-disabled`, `--border-strong`, and `--status-info`.
-Component styles must not introduce fallback colors for an undefined token: a fallback can silently combine one theme's
-inherited text with an unrelated hard-coded background. The component token-contract test rejects unresolved custom
-properties, while computed-style browser coverage verifies new floating and modal surfaces across every registered
-non-system theme. Theme-specific selectors remain appropriate for intentional ornamentation, not ordinary contrast or
-surface colors.
+Use the [forum UI/UX guide](docs/UI_UX_GUIDE.md) for component selection, theme-safe
+styling, responsive behavior and examples. Follow the [review procedure](docs/UI_UX_REVIEW.md)
+for rendered checks and independent review. Product-specific behavior remains documented below
+and in the [forum integration contract](../../docs/forum.md).
 
 ## Quick start (local)
 

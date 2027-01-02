@@ -790,6 +790,7 @@ for (const file of fs.readdirSync('/opt/pi-subagents/agents')) {
   const source = fs.readFileSync(`/opt/pi-subagents/agents/${file}`, 'utf8');
   if (/^memory\s*:/m.test(source)) throw new Error(`Bundled agent enables MEMORY.md by default: ${file}`);
 }
+if (!fs.existsSync("/app/.pi/agent/agents/ui-ux-reviewer.md")) throw new Error("Missing UI/UX review profile");
 const terraProfiles = new Set(['scout.md', 'researcher.md', 'context-builder.md']);
 for (const file of fs.readdirSync('/app/.pi/agent/agents').filter((name) => name.endsWith('.md'))) {
   const source = fs.readFileSync(`/app/.pi/agent/agents/${file}`, 'utf8');

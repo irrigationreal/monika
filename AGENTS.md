@@ -110,6 +110,7 @@ into a second container. Keep repo-level tests lean, non-flaky, and documented i
 ## Forum development
 
 Forum-specific code lives under `services/forum/`; read `services/forum/AGENTS.md` before changing it.
+For user-visible forum changes, follow the [UI/UX guide](services/forum/docs/UI_UX_GUIDE.md) and [review policy](services/forum/docs/UI_UX_REVIEW.md), including independent `ui-ux-reviewer` review for substantive changes.
 
 Use `nix-shell` for temporary tooling when needed, for example:
 
