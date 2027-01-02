@@ -601,6 +601,24 @@ describe('detectHistoricalTerminalErrors', async () => {
     active_branch: { leaf_id: active.at(-1) ?? null, active_entry_ids: active },
   });
 
+  it('ignores recovered truncations but reports an empty terminal length stop', () => {
+    const value = make(
+      [
+        { type: 'message', id: 'u1', role: 'user' },
+        { type: 'message', id: 'a1', role: 'assistant', stopReason: 'length' },
+        { type: 'compaction', id: 'c' },
+        { type: 'message', id: 'a2', role: 'assistant', stopReason: 'stop' },
+        { type: 'message', id: 'u2', role: 'user' },
+        { type: 'message', id: 'a3', role: 'assistant', stopReason: 'length' },
+      ],
+      ['u1', 'a1', 'c', 'a2', 'u2', 'a3']
+    );
+    expect(detectHistoricalTerminalErrors({ ...value, turn_in_progress: true })).toEqual([]);
+    expect(detectHistoricalTerminalErrors(value)).toEqual([
+      expect.objectContaining({ userEntryId: 'u2', assistantEntryId: 'a3', truncated: true }),
+    ]);
+  });
+
   it('returns the final unrecovered error in a user turn', async () => {
     const value = make(
       [

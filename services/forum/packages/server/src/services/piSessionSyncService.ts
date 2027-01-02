@@ -8,6 +8,7 @@ import { ForumStore } from '../store';
 import { AssistantProjectionService, parseLegacyAttachmentMarkers } from './assistantProjectionService';
 import { classifyPiSession } from './piSessionClassifier';
 import { isSubagentPiSession, omitSubagentPiSessions } from './piSessionPolicy';
+import { truncationSource, truncationSummary } from './truncation';
 
 import type { ForumTarget, SessionClassification } from './piSessionClassifier';
 
@@ -90,6 +91,7 @@ export type PiMessageProvenance = {
 };
 
 export type ExportedSession = {
+  turn_in_progress?: boolean;
   session: PiSessionSummary;
   entries: PiEntry[];
   active_branch?: { leaf_entry_id: string | null; active_entry_ids: string[] };
@@ -269,6 +271,7 @@ function extractForumPostId(text: string): string | null {
 type HistoricalTerminalError = {
   userEntryId: string;
   assistantEntryId: string;
+  truncated?: boolean;
   error: string;
 };
 
@@ -287,7 +290,9 @@ export function detectHistoricalTerminalErrors(exported: ExportedSession): Histo
   let terminalError: PiEntry | null = null;
 
   const flush = () => {
-    if (userEntryId && terminalError?.id && terminalError.errorMessage) {
+    if (userEntryId && terminalError?.id && terminalError.stopReason === 'length') {
+      found.push({ userEntryId, assistantEntryId: terminalError.id, truncated: true, error: truncationSummary });
+    } else if (userEntryId && terminalError?.id && terminalError.errorMessage) {
       found.push({ userEntryId, assistantEntryId: terminalError.id, error: terminalError.errorMessage });
     }
     terminalError = null;
@@ -301,15 +306,15 @@ export function detectHistoricalTerminalErrors(exported: ExportedSession): Histo
       continue;
     }
     if (entry.role !== 'assistant' || !userEntryId) continue;
-    if (entry.stopReason === 'error' && entry.errorMessage) {
+    if (entry.stopReason === 'length' || (entry.stopReason === 'error' && entry.errorMessage)) {
       terminalError = entry;
     } else if (terminalError && entry.stopReason && entry.stopReason !== 'error') {
-      // Match Pi's settled-turn semantics: any later non-error assistant end
-      // means the failed attempt recovered, including compact-and-retry flows.
+      // A subsequent successful assistant end supersedes the failed attempt.
       terminalError = null;
     }
   }
-  flush();
+  // The last assistant end can still be followed by a native retry.
+  if (!exported.turn_in_progress || terminalError?.stopReason !== 'length') flush();
   return found;
 }
 
@@ -1216,6 +1221,7 @@ export class PiSessionSyncService {
   private reconcileHistoricalTerminalErrors(exported: ExportedSession, target: SyncTarget): void {
     const provenance = new Map((exported.message_provenance ?? []).map((item) => [item.piMessageId, item]));
     for (const failure of detectHistoricalTerminalErrors(exported)) {
+      if (failure.truncated && !this.isRobotIdle(target.topicId)) continue;
       const postIds = new Set<string>();
       const linkRows = this.db
         .prepare(
@@ -1235,14 +1241,14 @@ export class PiSessionSyncService {
         .get(anchorPostId, target.topicId) as { id: string } | undefined;
       if (!anchor) continue;
 
-      const category = classifyHistoricalProviderError(failure.error);
+      const category = failure.truncated ? 'length' : classifyHistoricalProviderError(failure.error);
       this.store.createTopicOperationalEvent({
         topicId: target.topicId,
         anchorPostId: anchor.id,
         type: 'turn_error',
         category: 'assistant',
         status: 'failed',
-        summary: 'Assistant response failed.',
+        summary: failure.truncated ? truncationSummary : 'Assistant response failed.',
         detail: {
           error: failure.error,
           ...(category ? { category } : {}),
@@ -1252,7 +1258,9 @@ export class PiSessionSyncService {
           assistantPiMessageId: failure.assistantEntryId,
         },
         sourceKind: 'echs_turn',
-        sourceId: `pi_message:${failure.assistantEntryId}`,
+        sourceId: failure.truncated
+          ? truncationSource(target.topicId, failure.assistantEntryId)
+          : `pi_message:${failure.assistantEntryId}`,
       });
     }
   }

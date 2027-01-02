@@ -11,6 +11,7 @@ import { InMemoryMessageTamperLayer } from './messageTamper';
 import { renderPersonaIndexMarkdown, safePersonaKey } from './personaPrompt';
 import { AssistantProjectionService } from './services/assistantProjectionService';
 import { AttachmentHandoffService } from './services/attachmentHandoffService';
+import { truncationSource, truncationSummary } from './services/truncation';
 import {
   nestedToolCallsJson,
   nestedToolCommand,
@@ -2674,6 +2675,7 @@ export class EchsBridge {
       }
       case 'turn_error': {
         const data = event.data as any;
+        const truncated = data?.category === 'premature_length' || data?.category === 'output_limit';
         const errorValue = data?.error ?? data?.message ?? 'unknown error';
         const errorMsg = typeof errorValue === 'string' ? errorValue : safeJson(errorValue);
         console.error(`[ECHS] turn_error topic=${ctx.topicId} thread=${threadId} error=${errorMsg}`);
@@ -2694,16 +2696,20 @@ export class EchsBridge {
           type: 'turn_error',
           category: 'assistant',
           status: 'failed',
-          summary: 'Assistant response failed.',
+          summary: truncated ? truncationSummary : 'Assistant response failed.',
           detail: {
             error: errorMsg,
+            ...(truncated && typeof data.auto_compact === 'boolean' ? { autoCompact: data.auto_compact } : {}),
             category: typeof data?.category === 'string' ? data.category : 'unknown',
             threadId,
             turnId: data?.turn_id ?? failedTurnId,
             piMessageId: data?.pi_message_id ?? null,
           },
           sourceKind: 'echs_turn',
-          sourceId: data?.pi_message_id ?? data?.turn_id ?? event.id ?? failedTurnId ?? `${threadId}:${randomUUID()}`,
+          sourceId:
+            truncated && data.pi_message_id
+              ? truncationSource(ctx.topicId, data.pi_message_id)
+              : (data?.pi_message_id ?? data?.turn_id ?? event.id ?? failedTurnId ?? `${threadId}:${randomUUID()}`),
         });
         this.emitState(ctx.topicId);
         this.bus.emit(ctx.topicId, {

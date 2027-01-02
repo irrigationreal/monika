@@ -141,7 +141,22 @@ export function handlePiEvent(conv, event, emit, createId = randomUUID) {
         break;
       }
       if (!conv.current || event.message?.role !== "assistant") break;
-      if (["error", "aborted", "cancelled"].includes(event.message.stopReason)) {
+      // A length stop may be followed by Pi's own compact-and-retry. Only
+      // the last assistant end at settlement can be a terminal truncation.
+      conv.current.truncation = null;
+      if (event.message.stopReason === 'length') {
+        const model = conv.session?.model;
+        const output = event.message.usage?.output;
+        const premature = model?.id === event.message.model && model?.provider === event.message.provider
+          && Number.isFinite(output) && output < model?.maxTokens;
+        conv.current.truncation = {
+          category: premature ? 'premature_length' : 'output_limit',
+          auto_compact: Boolean(conv.session?.autoCompactionEnabled),
+        };
+        conv.current.terminalError = premature
+          ? 'Response truncated before the configured output limit. Check available context before retrying.'
+          : 'Response truncated at a generation limit. Request a shorter reply or continue from the last complete step.';
+      } else if (["error", "aborted", "cancelled"].includes(event.message.stopReason)) {
         conv.current.terminalError = String(event.message.errorMessage ?? "Provider request failed");
       } else {
         conv.current.terminalError = null;
@@ -185,10 +200,17 @@ export function handlePiEvent(conv, event, emit, createId = randomUUID) {
       }
       const lastPiMessageId = assistantUtterances.at(-1)?.piMessageId ?? null;
       if (terminalError && !aborted) {
+        const truncation = conv.current.truncation;
+        // A truncated tool call can have no outward utterance. Use the actual
+        // assistant entry for the same dedupe key as historical sync.
+        const terminalEntry = truncation && conv.session?.sessionManager?.getBranch().findLast(
+          (entry) => entry.type === 'message' && entry.message.role === 'assistant',
+        );
         emit(conv, "turn_error", {
           error: terminalError, category: classifyProviderError(terminalError),
+          ...truncation,
           turn_id: userMappings.length === 1 ? userMappings[0].turn_id : (messageId ?? null),
-          pi_message_id: lastPiMessageId, thread_id: conv.id,
+          pi_message_id: truncation ? terminalEntry?.id ?? null : lastPiMessageId, thread_id: conv.id,
         });
         conv.current = null;
         break;

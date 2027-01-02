@@ -561,6 +561,15 @@ Pi later recovered through retry or compact-and-retry. A terminal event classifi
 `context_overflow` offers **Compact and recover** to admins; text recognition is only
 a compatibility fallback for legacy events without structured classification.
 
+A final Pi `length` stop emits a `turn_error` only at settlement, after any visible
+partial items. The live event includes the effective `auto_compact` flag. A stop
+below the matching model's configured output ceiling (`premature_length`) offers
+admins the same recovery action without claiming that context overflow was proven.
+Other generation limits (`output_limit`) do not suggest compaction. Historical sync
+uses a neutral `length` classification, skips unsettled truncations (including exports
+marked `turn_in_progress`), and shares the live topic/assistant-entry dedupe key even
+for empty or tool-only responses. Neither service retries tools on its own.
+
 Admins can choose **Compact** beside **Handoff** while a topic is idle. The forum
 atomically records a pending compaction request with a client-owned idempotency key
 and the latest forum-projected canonical Pi leaf, then returns `202 Accepted` without
@@ -600,9 +609,13 @@ affects their shared canonical context.
 The forum sends the desired policy when it creates, opens, or recreates an agentd
 conversation. Ordinary dispatches omit `auto_compact`; a reply carries the field only
 when it explicitly changes the topic policy, and that intent is retained on its durable
-dispatch row for retry and grouping boundaries. Agentd applies explicit changes with a
-conversation-local, non-persistent `SettingsManager.applyOverrides()` overlay and
-remains the authoritative active/idle gate at the prompt boundary. It must not call
+dispatch row for retry and grouping boundaries. After SDK resource initialization,
+agentd pins the explicit boolean on the conversation's own SettingsManager via
+`getCompactionEnabled()`, which Pi also consults for model-specific compaction
+settings. Reloads rebuild the underlying settings snapshot, so a one-time
+`applyOverrides()` is insufficient. Cached opens and prompt configuration share
+the same idle gate for changes; omitted policy preserves the current setting.
+Agentd must not call
 Pi's `AgentSession.setAutoCompactionEnabled()`, whose settings-manager setter persists
 the shared global setting. Consequently unrelated parent sessions and direct Pi CLI use
 remain governed by the global default, which stays disabled.

@@ -207,3 +207,35 @@ test('compaction lifecycle is forwarded without creating a turn', () => {
   assert.deepEqual(events.map(({ event }) => event), ['compaction_start', 'compaction_end']);
   assert.equal(events[1].data.result.tokensBefore, 42);
 });
+
+test('only unrecovered length stops emit a terminal error, keyed even without visible text', () => {
+  for (const output of [0, 16, 128000]) {
+    const { conv, events, dispatch } = harness();
+    const message = { role: 'assistant', provider: 'fixture', model: 'astra', stopReason: 'length', usage: { output } };
+    conv.session = {
+      model: { provider: 'fixture', id: 'astra', maxTokens: 128000 }, autoCompactionEnabled: false,
+      sessionManager: { getBranch: () => [{ type: 'message', id: 'final', message }] },
+    };
+    dispatch({ type: 'agent_start' });
+    dispatch({ type: 'message_end', message });
+    dispatch({ type: 'agent_end', messages: [message] });
+    assert.equal(events.some(e => e.event === 'turn_error'), false);
+    dispatch({ type: 'agent_settled' });
+    assert.equal(events.at(-1).event, 'turn_error');
+    assert.equal(events.at(-1).data.category, output === 128000 ? 'output_limit' : 'premature_length');
+    assert.equal(events.at(-1).data.auto_compact, false);
+    assert.equal(events.at(-1).data.pi_message_id, 'final');
+  }
+});
+
+test('a successful compact-and-retry supersedes a length stop before settlement', () => {
+  const { events, dispatch } = harness();
+  dispatch({ type: 'agent_start' });
+  dispatch({ type: 'message_end', message: { role: 'assistant', stopReason: 'length' } });
+  dispatch({ type: 'compaction_end', reason: 'overflow', willRetry: true });
+  dispatch({ type: 'agent_start' });
+  dispatch({ type: 'message_end', message: { role: 'assistant', stopReason: 'stop' } });
+  dispatch({ type: 'agent_settled' });
+  assert.equal(events.some(e => e.event === 'turn_error'), false);
+  assert.equal(events.at(-1).event, 'turn_completed');
+});

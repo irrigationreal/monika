@@ -140,5 +140,18 @@ describe('ECHS operational event ingestion', () => {
       })
     );
     expect(store.getRobotState(topic.id)?.last_error_message).toBe('legacy fallback');
+
+    const truncated = {
+      event: 'turn_error',
+      data: { category: 'premature_length', error: 'Response truncated', pi_message_id: 'a3', auto_compact: false },
+    };
+    (bridge as any).handleEvent('conversation-1', truncated);
+    (bridge as any).handleEvent('conversation-1', truncated);
+    const projected = store.listTopicOperationalEvents(topic.id);
+    expect(projected).toHaveLength(2);
+    expect(projected).toContainEqual(expect.objectContaining({
+      sourceId: `truncation:${topic.id}:a3`,
+      detail: expect.objectContaining({ category: 'premature_length', autoCompact: false }),
+    }));
   });
 });

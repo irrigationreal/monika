@@ -17,7 +17,9 @@ const rawError = computed(() => {
 });
 
 const isContextOverflow = computed(() => {
-  if (props.event.detail?.['category'] === 'context_overflow') return true;
+  const category = props.event.detail?.['category'];
+  if (category === 'context_overflow' || category === 'premature_length') return true;
+  if (category === 'output_limit' || category === 'length') return false;
   const text = `${props.event.summary} ${rawError.value ?? ''}`.toLowerCase();
   return /context(?: window)?[^.\n]{0,60}(?:overflow|exceed|limit|length|large)|(?:overflow|exceed|limit|length|large)[^.\n]{0,60}context(?: window)?|(?:token|prompt)[^.\n]{0,40}(?:limit|exceed|large)/i.test(
     text
@@ -30,7 +32,9 @@ const label = computed(() =>
     ? props.event.status === 'succeeded'
       ? 'Session compacted'
       : 'Compaction failed'
-    : 'Assistant response failed'
+    : ['length', 'premature_length', 'output_limit'].includes(String(props.event.detail?.['category']))
+      ? 'Response truncated'
+      : 'Assistant response failed'
 );
 </script>
 
@@ -41,6 +45,9 @@ const label = computed(() =>
       <div class="vb-operational-event-copy">
         <strong>{{ label }}</strong>
         <span>{{ event.summary }}</span>
+        <span v-if="typeof event.detail?.['autoCompact'] === 'boolean'">
+          Automatic compaction was {{ event.detail['autoCompact'] ? 'enabled' : 'disabled' }} for this response.
+        </span>
       </div>
       <button
         v-if="event.type === 'turn_error' && isContextOverflow && canRecover"

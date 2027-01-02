@@ -181,3 +181,37 @@ test('runtime retrieval events report the pending dispatch without accepting it'
   }
   assert.match(wire, /event: memory_retrieval\ndata: \{"dispatch_id":"progress-test","active":true\}/);
 });
+
+test('topic policy survives SDK bootstrap, cached reopen and cold restart without changing global settings', async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), 'agentd-policy-'));
+  const port = await unusedPort();
+  const settings = path.join(root, 'agent', 'settings.json');
+  await mkdir(path.dirname(settings));
+  const original = JSON.stringify({ compaction: { enabled: false } });
+  await writeFile(settings, original);
+  let child = await startAgentd(root, port);
+  t.after(async () => {
+    await stopAgentd(child);
+    await rm(root, { recursive: true, force: true });
+  });
+  const base = `http://127.0.0.1:${port}/v1/conversations`;
+  const post = async (suffix, body) => {
+    const response = await fetch(base + suffix, { method: 'POST', body: JSON.stringify(body) });
+    const result = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(result));
+    return result.conversation;
+  };
+  const create = { cwd: root, model: 'preflight-fixture/no-auth', durable_session: true };
+  const a = await post('', { ...create, creation_id: 'policy-on', auto_compact: true });
+  assert.equal(a.auto_compact, true);
+  const b = await post('', { ...create, creation_id: 'policy-off', auto_compact: false });
+  assert.equal(b.auto_compact, false);
+  const ref = { pi_session_id: a.session_id, pi_session_path: a.session_path, cwd: root };
+  assert.equal((await post('/open', ref)).auto_compact, true);
+  assert.equal((await post('/open', { ...ref, auto_compact: false })).auto_compact, false);
+  assert.equal((await post('/open', { ...ref, auto_compact: true })).auto_compact, true);
+  await stopAgentd(child);
+  child = await startAgentd(root, port);
+  assert.equal((await post('/open', { ...ref, auto_compact: true })).auto_compact, true);
+  assert.equal(readFileSync(settings, 'utf8'), original);
+});
