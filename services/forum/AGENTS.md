@@ -21,6 +21,21 @@ App:
 
 - `apps/codex-forum` (Vue)
 
+## Frontend UI/UX
+
+Before changing user-visible behavior, read the [design guide](docs/UI_UX_GUIDE.md),
+inspect the nearest working example and use the [review checklist](docs/UI_UX_REVIEW.md).
+Scope by effect, including backend changes to state, access or recovery. Reuse forum
+components and semantic tokens; check the rendered result across themes and layouts.
+
+For substantive changes, obtain independent `ui-ux-reviewer` review before declaring
+completion or requesting merge. This instruction authorizes that bounded review unless
+the user disallows delegation. Supply a synthetic fixture or sanitized rendered evidence.
+If delegation is forbidden or unavailable, run the checklist yourself and disclose the
+limitation. Source inspection alone cannot establish visual correctness. Resolve blockers
+and major issues, assess minor findings and recheck material fixes. The parent owns
+acceptance. Keep both documents and affected examples current when patterns change.
+
 ## Architecture constraints
 
 - Pi JSONL sessions are canonical conversation state.

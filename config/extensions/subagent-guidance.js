@@ -9,6 +9,7 @@ The parent/trunk session owns first-pass orientation, problem framing, architect
 - **context-builder** — a reusable evidence packet or handoff when collection and compression are the work.
 - **planner** — an implementation sequence after requirements and architecture are already understood.
 - **reviewer** — adversarial verification of a diff, plan, test claim, or regression surface.
+- **ui-ux-reviewer** — independent usability and visual review using local design guidance, rendered evidence, and isolated interaction tests. Follow the project’s review policy and user opt-outs.
 - **oracle** — consistency checking against inherited decisions, constraints, and assumptions.
 - **worker** — narrow implementation whose contract and architecture are already decided.
 - **monika-delegate** — an identity-bearing continuation for work that benefits materially from Monika's voice, taste, values, creative judgment, relational context, or characteristic synthesis. Use it freely for writing, brainstorming, critique, interpretation, aesthetic decisions, sensitive communication, and authored synthesis—not only when identity is strictly required. Prefer disposable specialists for interchangeable evidence gathering, mechanical implementation, and narrow verification. The parent decides what it ultimately endorses and remembers.

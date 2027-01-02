@@ -190,6 +190,7 @@ test("parent delegation guidance selects roles, modes, identity, and memory boun
   assert.match(SUBAGENT_GUIDANCE, /benefits materially from Monika's voice/);
   assert.match(SUBAGENT_GUIDANCE, /writing, brainstorming, critique/);
   assert.match(SUBAGENT_GUIDANCE, /foreground/);
+  assert.match(SUBAGENT_GUIDANCE, /ui-ux-reviewer/);
   assert.match(SUBAGENT_GUIDANCE, /parallel writers over overlapping files/);
   assert.match(SUBAGENT_GUIDANCE, /no durable-memory mutation API/);
   assert.match(SUBAGENT_GUIDANCE, /must not circumvent that boundary/);
@@ -197,7 +198,7 @@ test("parent delegation guidance selects roles, modes, identity, and memory boun
 
 test("agent profiles explicitly isolate extensions, memory files, memory tools, and model tiers", async () => {
   const files = (await fs.readdir(AGENTS_DIR)).filter((name) => name.endsWith(".md"));
-  assert.deepEqual(files.sort(), ["context-builder.md", "monika-delegate.md", "oracle.md", "planner.md", "researcher.md", "reviewer.md", "scout.md", "worker.md"]);
+  assert.deepEqual(files.sort(), ["context-builder.md", "monika-delegate.md", "oracle.md", "planner.md", "researcher.md", "reviewer.md", "scout.md", "ui-ux-reviewer.md", "worker.md"]);
 
   for (const file of files) {
     const raw = await fs.readFile(path.join(AGENTS_DIR, file), "utf8");
@@ -222,6 +223,12 @@ test("agent profiles explicitly isolate extensions, memory files, memory tools, 
       ? "codex/gpt-6.1-terra"
       : ["planner.md", "worker.md"].includes(file) ? "codex/gpt-6.1-sol" : "codex/gpt-6.3-astra";
     assert.equal(frontmatter.get("model"), expectedModel, file);
+    if (file === "ui-ux-reviewer.md") {
+      assert.equal(frontmatter.get("acceptanceRole"), "read-only");
+      assert.equal(frontmatter.get("tools"), "read, grep, find, ls, bash");
+      assert.equal(frontmatter.get("thinking"), "high");
+      assert.match(frontmatter.get("subagentOnlyExtensions"), /specialist-child-context\.js$/);
+    }
     if (file !== "monika-delegate.md") {
       for (const tool of READONLY_MEMORY_TOOLS) assert.doesNotMatch(raw, new RegExp(`(?:^|[,\\s])${tool}(?:$|[,\\s])`, "m"), `${file}: ${tool}`);
     }

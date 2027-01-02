@@ -17,7 +17,7 @@ and deployment repair procedures live in [`redeployment.md`](redeployment.md).
 
 ## Model defaults
 
-The eight Monika profiles pin their own models independently of the parent.
+The nine Monika profiles pin their own models independently of the parent.
 Changing the topic model does not change these pins. An explicit launch model
 can override them.
 
@@ -26,7 +26,7 @@ can override them.
 | scout | `gpt-6.1-terra` | low |
 | researcher, context-builder | `gpt-6.1-terra` | medium |
 | planner, worker | `gpt-6.1-sol` | high |
-| reviewer, oracle, monika-delegate | `gpt-6.3-astra` | high |
+| reviewer, ui-ux-reviewer, oracle, monika-delegate | `gpt-6.3-astra` | high |
 
 Both child context extensions request compaction at turn end when reported
 context use reaches 75%. They rearm below that threshold or on error. This is
@@ -37,7 +37,7 @@ wording matters after compaction, reread the source rather than quoting a summar
 ## Discretionary delegation
 
 Monika may initiate useful work such as independent review or a bounded fix
-without a separate request. Delegation is optional. Explicit user and project
+without a separate request. Delegation is optional by default; projects may require review. Explicit user and project
 restrictions take precedence: “do this yourself” means no children for that
 request, including reviewers. The parent remains responsible for acceptance.
 
@@ -52,10 +52,22 @@ activation loader, skill and reference guides together. Preserve both discretion
 and opt-outs in all modes. The installer runs the patched guidance and activation
 tests; the runtime smoke test checks the installed policy independently.
 
+### Independent UI/UX review
+
+`ui-ux-reviewer` evaluates product fit and rendered interactions, while `reviewer`
+checks general correctness. Use fresh context and supply the user goal, routes,
+roles, diff, local conventions and a synthetic fixture or sanitized evidence.
+The specialist uses `read` for screenshots and `bash` for isolated browser CLI
+or project Playwright checks; it does not need ambient extensions. Read-only is
+a role constraint, not a shell sandbox. The parent owns fixes and acceptance.
+The [forum review policy](../services/forum/docs/UI_UX_REVIEW.md) applies to
+substantive forum UX changes; other applications supply their own standards.
+This is project guidance, not automatic delegation or a CI gate.
+
 ## Roles and identity boundary
 
 Configured profiles include scouts, researchers, context builders, planners,
-reviewers, oracles, and workers. These roles receive bounded tools and only the
+general and UI/UX reviewers, oracles, and workers. These roles receive bounded tools and only the
 context their task requires.
 
 Disposable specialists:

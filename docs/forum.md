@@ -57,6 +57,7 @@ Secret list/detail/admin responses are metadata-only and values are never persis
 
 ## Component documentation
 
+- [Forum UI/UX guide](../services/forum/docs/UI_UX_GUIDE.md) and [review checklist](../services/forum/docs/UI_UX_REVIEW.md) — design conventions, examples and acceptance
 - [Monika-specific forum behavior](../services/forum/docs/MONIKA_BEHAVIOR.md) — homepage freshness and component provenance
 - [Live trace architecture](../services/forum/docs/LIVE_TRACE.md) — event flow, redaction, checkpoints, rendering, and debugging
 - [Codemode](codemode.md) — native tool scripts, bounded nested execution, and metadata-only trace projection

@@ -5,7 +5,7 @@ in [`../../../docs/forum.md`](../../../docs/forum.md).
 
 ## Product surface
 
-The forum exposes one trace visualization: the admin-only topic **Trace**.
+This document covers the admin-only topic **Trace**. Temporary [Monika Chat](../../../docs/forum.md#temporary-monika-chat) reuses the viewer for a separate bounded admin tool snapshot, not the topic trace model or its full history.
 
 - During an active response, the draft-post position shows admins the latest three chronological reasoning/tool cards
   from that response and a spinning activity indicator beside the current state once cards are available. Before the
