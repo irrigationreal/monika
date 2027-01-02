@@ -99,6 +99,9 @@ jobs:
       - name: Check web search provider logic
         run: tests/web-search.sh
 
+      - name: Check managed CI monitoring
+        run: node --test tests/ci-wait.test.mjs
+
       - name: Check native image generation and publication logic
         run: node --test tests/image-generation.test.mjs
 

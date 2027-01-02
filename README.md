@@ -131,6 +131,7 @@ Monika/
 ## Further reading
 
 - [Managed credential operations](services/credentiald/README.md)
+- [Waiting for GitHub and Forgejo CI](docs/ci-wait.md)
 
 - [Architecture](docs/architecture.md) — narrative continuity, components, state
   ownership, trust boundaries, and non-goals

@@ -128,11 +128,14 @@ monika-access ssh user@trusted-host
 these commands use an ephemeral loopback Git smart HTTP bridge, never an
 upstream token in the checkout. No LFS or submodule credential support. Forge
 actions are `repo`, `prs`, `issues`, `pr`, `create` (title/head/base/body),
-`edit`, `comment`, `checks` (full SHA in `sha`) and `merge` (number and expected
+`edit`, `comment`, `checks` (full SHA in `sha`), `ci-checks` (GitHub),
+`ci-statuses` (both: full `sha`, optional `page` 1–20), `ci-run` (run ID in
+`number`; no logs or event payload) and `merge` (number and expected
 `sha`, squash). Check provider results and repository rules. Do not retry an
 ambiguous mutation without reconciling it. `ssh` uses strict known hosts and a
 five-minute certificate, not agent forwarding. The existing Pi relocation
 transport does not automatically adopt this CA.
+See [CI monitoring](../../docs/ci-wait.md) for required read permissions and wait semantics.
 
 For a trusted remote working tree use explicit SSH target and absolute path
 with an independently reviewed parent and staged tree (`git rev-parse HEAD`,
