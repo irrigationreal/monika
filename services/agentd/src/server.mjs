@@ -1,3 +1,4 @@
+import { LiveFollowUps } from './live-follow-ups.mjs';
 import { chatPresentation } from './chat-presentation.mjs';
 import { temporaryChats, adoptionFor } from './temporary-chat.mjs';
 import http from "node:http";
@@ -332,7 +333,10 @@ function setDraining(value, opts = {}) {
   clearDrainAutoCancelTimer();
 
   if (!next) {
-    if (changed) console.log("[agentd] drain cancelled");
+    if (changed) {
+      console.log("[agentd] drain cancelled");
+      for (const conv of conversations.values()) conv.subagentLifecycle.followUps?.resume();
+    }
     return;
   }
 
@@ -456,7 +460,7 @@ async function memstoreDeployState() {
 
 function conversationIsActive(conv) {
   return Boolean(
-    conv.current || conv.pendingMutations > 0 || conv.forkOperation || conv.cloneOperation || hasActiveBackgroundWork(conv),
+    conv.current || conv.pendingMutations > 0 || conv.subagentLifecycle?.followUps?.pending.size || conv.forkOperation || conv.cloneOperation || hasActiveBackgroundWork(conv),
   );
 }
 
@@ -467,6 +471,7 @@ function incrementPendingMutations(conv) {
 
 function decrementPendingMutations(conv) {
   conv.pendingMutations -= 1;
+  if (!conv.pendingMutations) conv.subagentLifecycle.followUps?.resume();
   activeThreadHealthCache.record(conv);
 }
 
@@ -538,6 +543,7 @@ async function interruptSession(session, body = {}) {
   const generation = Number.isSafeInteger(body.generation) && body.generation >= 0 ? body.generation : currentFence + 1;
   if (generation < currentFence) throw new Error('stale cancellation generation');
   advanceDispatchFence(manager, generation);
+  conv?.subagentLifecycle.followUps?.cancel();
   let abortError = null;
   if (conv) {
     try {
@@ -637,7 +643,7 @@ async function reconcileLoadedSubagents(snapshot) {
 async function deployState() {
   const convs = [...conversations.values()];
   const activeTurns = convs.filter(
-    (conv) => conv.current || conv.pendingMutations > 0,
+    (conv) => conv.current || conv.pendingMutations > 0 || conv.subagentLifecycle?.followUps?.pending.size,
   );
   const externalLeases = sessionOwnership.quiescenceList();
   const memstore = await memstoreDeployState();
@@ -1213,13 +1219,15 @@ async function createRuntime(cwd, sessionManager, opts = {}) {
   });
 }
 
-async function settleCanonicallyAppliedSubagentResults(conv) {
+async function settleCanonicallyAppliedSubagentResults(conv, assistantUtterances = null) {
   const outcomes = await settleCompletedSubagentResults(
     conv.session.sessionManager.getBranch(),
     {
       resultsRoot: SUBAGENT_RESULTS_ROOT,
       lifecycleRoot: SUBAGENT_LIFECYCLE_ROOT,
       operatorRoot: SUBAGENT_OPERATOR_ROOT,
+      parentSessionPath: conv.sessionPath,
+      assistantIds: assistantUtterances && new Set(assistantUtterances.map(item => item.piMessageId)),
       // Temporary chat launches, status, claims and results all carry the
       // verified pre-adoption JSONL path, not a forum dispatch session ID.
       parentSessionId: conv.temporaryChat ? conv.sessionPath : conv.piSessionId,
@@ -1241,6 +1249,31 @@ async function bindConversation(conv) {
   await session.bindExtensions({});
   conv.session = session;
   conv.subagentLifecycle = conv.runtime.services.subagentLifecycle;
+  conv.subagentLifecycle.followUps = new LiveFollowUps({
+    snapshot: subagentSnapshot,
+    admit: (run, live) => withMutableSessionOperation(conv.piSessionId, async () => {
+      const blocked = () => draining || conv.takeoverPending || conv.current || conv.pendingMutations
+        || conv.session.isStreaming || conv.session.isCompacting || conv.session.pendingMessageCount
+        || conv.session.agent?.hasQueuedMessages?.() || conv.compactionOperation || conv.forkOperation || conv.cloneOperation;
+      if (!live() || conversations.get(conv.id) !== conv || sessionOwnership.get(conv.piSessionId)) return;
+      if (blocked()) return 'busy';
+      const branch = await inspectLoadedConversationBranch(conv);
+      if (branch?.branch_conflict || branch?.external_advance) return;
+      const message = await conv.subagentLifecycle.followUpMessage(run);
+      if (!message || !live() || conversations.get(conv.id) !== conv || sessionOwnership.get(conv.piSessionId)) return;
+      if (blocked()) return 'busy';
+      // Transfer custody to Pi synchronously under the same session gate as a
+      // user prompt. Release the gate before waiting so stop/steer can enter.
+      incrementPendingMutations(conv);
+      run.deliveryState = 'pending-notification';
+      void conv.session.sendCustomMessage(message, { triggerTurn: true, deliverAs: 'followUp' })
+        .catch(error => {
+          console.warn(`[agentd] follow-up ${run.runKey} interrupted: ${error.message}`);
+          emit(conv, 'turn_error', { error: 'Could not resume delegated work. The result was retained.', thread_id: conv.id });
+        })
+        .finally(() => decrementPendingMutations(conv));
+    }),
+  });
   await conv.subagentLifecycle.attach(conv);
   conv.unsubscribe = session.subscribe((event) => {
     if (!conv.sessionFileObserved && existsSync(conv.sessionPath)) conv.sessionFileObserved = true;
@@ -1248,7 +1281,7 @@ async function bindConversation(conv) {
     const reconciliation = handleProvenanceEvent(conv, event, {
       consumeCausalMetadata: () => conv.subagentLifecycle.consumeCausalMetadata(),
     });
-    if (reconciliation?.assistantUtterances.length) void settleCanonicallyAppliedSubagentResults(conv);
+    if (reconciliation?.assistantUtterances.length) void settleCanonicallyAppliedSubagentResults(conv, reconciliation.assistantUtterances);
     if (reconciliation && conv.current) {
       conv.current.piMessageId = reconciliation.assistantPiMessageId;
       conv.current.assistantUtterances = reconciliation.assistantUtterances;
@@ -2320,6 +2353,7 @@ async function claimExternalSession(sessionRef, sessionPath, body) {
     try {
       if (conv && takingOver) {
         emit(conv, 'turn_interrupted', { thread_id: conv.id, reason: 'interactive-cli-takeover' });
+        conv.subagentLifecycle.followUps?.cancel();
         await conv.session.abort();
         await conv.subagentLifecycle.requestStops();
         const deadline = Date.now() + timeoutMs;

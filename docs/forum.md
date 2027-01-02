@@ -66,6 +66,17 @@ Secret list/detail/admin responses are metadata-only and values are never persis
 - [agentd README](../services/agentd/README.md) — runtime API, ownership, compaction, analytics, and daemon lifecycle
 - [Subagents](subagents.md) — delegated execution, identity boundaries, provenance, cancellation, and recovery
 
+## Delegated work
+
+Agentd owns delegated waiting and continuation. An intermediate assistant stop
+is not an idle signal: awaited work may continue within the same dispatch.
+Only `agent_settled` concludes it; exhausted collection reminders produce a
+turn error. Live `follow_up` work starts a separate canonical turn, attributed
+on the outward item, not on every message in its session. Forum never wakes
+Pi from history, tool activity or a pending result. Admin Trace labels a running
+`bg_wait` as waiting for background work; the end of a wait alone does not
+establish task success.
+
 ## Admin analytics
 
 `/admin/analytics` is an admin-only deployment view composed from two sources.

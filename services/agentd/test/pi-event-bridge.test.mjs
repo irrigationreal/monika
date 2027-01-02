@@ -239,3 +239,12 @@ test('a successful compact-and-retry supersedes a length stop before settlement'
   assert.equal(events.some(e => e.event === 'turn_error'), false);
   assert.equal(events.at(-1).event, 'turn_completed');
 });
+
+test('uncollected awaited results end with an explicit turn error rather than success', () => {
+  const { dispatch, events } = harness();
+  dispatch({ type: 'agent_start' });
+  dispatch({ type: 'entry_appended', entry: { type: 'custom', customType: 'monika.awaited-guard-exhausted', data: { error: 'Results retained' } } });
+  dispatch({ type: 'agent_settled' });
+  assert.equal(events.at(-1).event, 'turn_error');
+  assert.equal(events.at(-1).data.error, 'Results retained');
+});

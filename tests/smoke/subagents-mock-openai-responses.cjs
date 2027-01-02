@@ -7,10 +7,28 @@ const http = require('node:http');
 
 const log = '/output/subagents-requests.jsonl';
 const PARENT_TAG = 'SUBAGENTS_CANARY_PARENT_V2';
+const FOLLOW_UP_TAG = 'SUBAGENTS_CANARY_FOLLOW_UP_V2';
+const STOP_TAG = 'SUBAGENTS_CANARY_STOP_V2';
 const CHILD_TAG = 'SUBAGENTS_CANARY_CHILD_V2';
-let parentPhase = 0;
-let parentSeen = false;
+let parentPhase = 'launch-awaited';
 let callNumber = 0;
+let awaitedRun;
+
+// The harness releases each child lane only after observing the parent reach
+// the intended boundary. Fixed sleeps would race SDK startup on CI.
+const gates = new Map(['awaited', 'follow-up'].map(name => [name, { released: false, pending: new Set() }]));
+function gatedResponse(res, name, text) {
+  const gate = gates.get(name);
+  if (gate.released) return textResponse(res, text);
+  const send = () => textResponse(res, text);
+  gate.pending.add(send);
+  res.once('close', () => gate.pending.delete(send));
+}
+
+function badRequest(res, message) {
+  res.writeHead(400, { 'content-type': 'application/json' });
+  res.end(JSON.stringify({ error: { message } }));
+}
 
 function schemaError(schema, at = '()') {
   if (!schema || typeof schema !== 'object') return null;
@@ -101,6 +119,9 @@ if (allowed) {
 }
 return { parallel: lanes.map((child) => child.output), conditionalRan: false };`;
 
+const FOLLOW_UP_WORKFLOW = `const child = await runs.run("follow-up-child", { label: "delayed-follow-up", agent: "scout", model: "mock-openai/schema-smoke", task: "${CHILD_TAG} FOLLOW_UP: return the fixture result." });
+return { child: child.output };`;
+
 const STOP_WORKFLOW = `const children = await Promise.all([
   runs.run("stop-scout", { label: "parallel-stop-scout", agent: "scout", model: "mock-openai/schema-smoke", task: "${CHILD_TAG} STOP: hold briefly and return STOP_CANARY." }),
   runs.run("stop-researcher", { label: "parallel-stop-researcher", agent: "researcher", model: "mock-openai/schema-smoke", task: "${CHILD_TAG} STOP: hold briefly and return STOP_CANARY." })
@@ -114,6 +135,14 @@ return { children: children.map((child) => child.output), conditionalRan: false 
 const server = http.createServer((req, res) => {
   if (req.method === 'GET' && req.url === '/healthz') {
     res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"ok":true}'); return;
+  }
+  if (req.method === 'POST' && req.url?.startsWith('/control/release/')) {
+    const gate = gates.get(req.url.slice('/control/release/'.length));
+    if (!gate || gate.released) return badRequest(res, 'unknown or already released fixture gate');
+    gate.released = true;
+    for (const send of gate.pending) send();
+    gate.pending.clear();
+    res.writeHead(204); res.end(); return;
   }
   if (req.method !== 'POST' || req.url !== '/v1/responses') {
     res.writeHead(404); res.end(); return;
@@ -133,65 +162,80 @@ const server = http.createServer((req, res) => {
       }
     }
     const input = request.input ?? [];
-    const strings = allStrings(input);
-    // The parent history contains the workflow source (including CHILD_TAG),
-    // so only a user-role task marker identifies a child request.
-    const isChild = input.some(item => item?.role === 'user' && allStrings(item).some(value => value.includes(CHILD_TAG)));
-    const isParentTag = input.some(item => item?.role === 'user' && allStrings(item).some(value => value.includes(PARENT_TAG)));
-
-    // Child profiles deliberately lack subagent/bg_wait. Their task marker is
-    // the authoritative identity boundary, and their response is always text.
-    if (isChild) {
-      const stopping = strings.some(value => value.includes(`${CHILD_TAG} STOP`));
-      const text = stopping ? 'STOP_CANARY' : strings.some(value => value.includes('CONDITIONAL')) ? 'CONDITIONAL_CANARY_OK' : 'CANARY_ALLOW';
-      // Keep stop-canary children pending until cancellation, not a short
-      // race against image/SDK startup on a slower architecture. The host
-      // harness has its own bounded timeout; closing the model transport
-      // cancels this safety timer without generating another child turn.
-      const timer = setTimeout(() => textResponse(res, text), stopping ? 180_000 : 0);
+    const userStrings = allStrings(input.filter(item => item?.role === 'user'));
+    const hasSubagent = tools.some(tool => tool.name === 'subagent');
+    const hasWait = tools.some(tool => tool.name === 'bg_wait');
+    // A forked child can inherit the parent's declarations. Recognize an
+    // explicit child task line, not tools or incidental mentions in results.
+    const childTask = userStrings.findLast(value => value.split('\n').some(line =>
+      line.startsWith(`${CHILD_TAG} `) || line.startsWith(`Task: ${CHILD_TAG} `)));
+    if (childTask) {
+      if (childTask.includes(`${CHILD_TAG} FIRST:`)) return gatedResponse(res, 'awaited', 'CANARY_ALLOW');
+      if (childTask.includes(`${CHILD_TAG} CONDITIONAL:`)) return textResponse(res, 'CONDITIONAL_CANARY_OK');
+      if (childTask.includes(`${CHILD_TAG} FOLLOW_UP:`)) return gatedResponse(res, 'follow-up', 'CANARY_FOLLOW_UP_RESULT');
+      if (childTask.includes(`${CHILD_TAG} STOP-CONDITIONAL:`)) return textResponse(res, 'STOP_CONDITIONAL');
+      if (!childTask.includes(`${CHILD_TAG} STOP:`)) return badRequest(res, 'unknown child task');
+      // Keep stop-canary children pending until canonical cancellation.
+      const timer = setTimeout(() => textResponse(res, 'STOP_CANARY'), 180_000);
       res.once('close', () => clearTimeout(timer));
       return;
     }
-    if (parentPhase === 0 && !isParentTag) {
-      res.writeHead(400); res.end(JSON.stringify({ error: { message: `parent canary tag ${PARENT_TAG} missing` } })); return;
-    }
-    parentSeen ||= isParentTag;
-    if (!parentSeen) {
-      res.writeHead(400); res.end(JSON.stringify({ error: { message: 'unclassified model request' } })); return;
-    }
 
-    const functionOutputs = input.filter(item => item?.type === 'function_call_output');
-    const hasSubagent = tools.some(tool => tool.name === 'subagent');
-    const hasWait = tools.some(tool => tool.name === 'bg_wait');
-    if (!hasSubagent || !hasWait) { res.writeHead(400); res.end(JSON.stringify({ error: { message: 'parent canary requires subagent and bg_wait' } })); return; }
-    const outputText = functionOutputs.map(item => item.output).join('\n');
-    const returnedRun = findRunId(outputText);
-
-    if (parentPhase === 0) {
-      parentPhase = 1;
-      functionResponse(res, 'subagent', { workflow: true, async: true }, `
-\`\`\`js workflow
-${FIRST_WORKFLOW}
-\`\`\``);
-      return;
+    if (!hasSubagent || !hasWait) return badRequest(res, 'parent canary requires subagent and bg_wait');
+    const latestOutput = input.filter(item => item?.type === 'function_call_output').at(-1)?.output;
+    const hasUserText = text => userStrings.some(value => value.includes(text));
+    const launch = (script, deliveryDisposition) => functionResponse(res, 'subagent', {
+      workflow: true, async: true, ...(deliveryDisposition && { deliveryDisposition }),
+    }, `\n\`\`\`js workflow\n${script}\n\`\`\``);
+    switch (parentPhase) {
+      case 'launch-awaited':
+        if (!hasUserText(PARENT_TAG)) return badRequest(res, `parent canary tag ${PARENT_TAG} missing`);
+        parentPhase = 'premature-stop';
+        return launch(FIRST_WORKFLOW);
+      case 'premature-stop':
+        awaitedRun = findRunId(latestOutput);
+        if (!awaitedRun) return badRequest(res, 'awaited workflow receipt missing run id');
+        parentPhase = 'awaited-guard';
+        return textResponse(res, 'CANARY_PREMATURE_STOP');
+      case 'awaited-guard':
+        if (!userStrings.some(text => text.includes('bg_wait') && text.includes(awaitedRun))) {
+          return badRequest(res, 'parent was not resumed with an exact bg_wait reminder');
+        }
+        parentPhase = 'awaited-action';
+        return functionResponse(res, 'bg_wait', { id: awaitedRun, timeoutMs: 60000 });
+      case 'awaited-action': {
+        const output = allStrings(latestOutput).join('\n');
+        if (!output.includes(`Awaited result top:${awaitedRun}`) || !output.includes('CONDITIONAL_CANARY_OK')) {
+          return badRequest(res, 'bg_wait did not provide the claimed conditional workflow result');
+        }
+        parentPhase = 'awaited-final';
+        return functionResponse(res, 'bash', { command: "printf '%s\\n' CANARY_PARENT_ACTION_AFTER_CLAIM > /tmp/canary-parent-action" });
+      }
+      case 'awaited-final':
+        parentPhase = 'launch-follow-up';
+        return textResponse(res, 'CANARY_AWAITED_OK');
+      case 'launch-follow-up':
+        if (!hasUserText(FOLLOW_UP_TAG)) return badRequest(res, `parent canary tag ${FOLLOW_UP_TAG} missing`);
+        parentPhase = 'follow-up-detached';
+        return launch(FOLLOW_UP_WORKFLOW, 'follow_up');
+      case 'follow-up-detached':
+        if (!findRunId(latestOutput)) return badRequest(res, 'follow-up workflow receipt missing run id');
+        parentPhase = 'follow-up-final';
+        return textResponse(res, 'CANARY_FOLLOW_UP_DETACHED');
+      case 'follow-up-final':
+        if (!hasUserText('CANARY_FOLLOW_UP_RESULT')) return badRequest(res, 'parent continuation did not receive the delayed workflow result');
+        parentPhase = 'launch-stop';
+        return textResponse(res, 'CANARY_FOLLOW_UP_OK');
+      case 'launch-stop':
+        if (!hasUserText(STOP_TAG)) return badRequest(res, `parent canary tag ${STOP_TAG} missing (unexpected continuation)`);
+        parentPhase = 'stop-final';
+        return launch(STOP_WORKFLOW, 'silent');
+      case 'stop-final':
+        parentPhase = 'done';
+        return textResponse(res, 'CANARY_STOP_WORKFLOW_STARTED');
+      default:
+        return badRequest(res, `unexpected parent model request after ${parentPhase}`);
     }
-    if (parentPhase === 1) {
-      parentPhase = 2;
-      if (!returnedRun) { res.writeHead(400); res.end(JSON.stringify({ error: { message: 'first workflow receipt missing run id' } })); return; }
-      functionResponse(res, 'bg_wait', { id: returnedRun, timeoutMs: 60000 });
-      return;
-    }
-    if (parentPhase === 2) {
-      parentPhase = 3;
-      functionResponse(res, 'subagent', { workflow: true, async: true }, `
-\`\`\`js workflow
-${STOP_WORKFLOW}
-\`\`\``);
-      return;
-    }
-    // The host, not a model action, cancels the stopped workflow through the
-    // canonical conversation interrupt route after this response is published.
-    textResponse(res, 'CANARY_OK STOP_WORKFLOW_STARTED');
   });
 });
 server.listen(7777, '0.0.0.0');

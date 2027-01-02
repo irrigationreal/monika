@@ -186,7 +186,7 @@ test('reviewed candidate patch contains only source, tests and reviewed delegati
   const paths = [...patch.matchAll(/^diff --git a\/(\S+) b\/(\S+)$/gm)];
   assert.ok(paths.length > 0);
   const guidance = new Set([
-    'README.md', 'docs/agents.md', 'docs/configuration.md', 'docs/tool-reference.md',
+    'README.md', 'docs/agents.md', 'docs/configuration.md', 'docs/tool-reference.md', 'docs/workflows.md',
     'skills/pi-subagents/SKILL.md', 'skills/pi-subagents/references/orchestration.md',
     'skills/pi-subagents/references/prompting-and-roles.md',
   ]);

@@ -497,8 +497,11 @@ node tests/smoke/subagents-workflow.mjs <runtime-image>
 
 This uses a local strict synthetic provider, disposable runtime data and an
 isolated Docker network. It must never mount live memstore or runtime state.
-It verifies real Pi/agentd workflow execution, exact awaited claims, canonical
-origin registration, durable cancellation, passive restart, and quiescence.
+It forces an ordinary stop with a delayed awaited workflow, then checks for a
+hidden reminder, exact claim and parent-only action without a second user prompt.
+A separate gated `follow_up` workflow must produce exactly one parent continuation
+with the correct canonical origin and settled delivery. It also checks durable
+cancellation of silent work, passive restart and quiescence.
 
 ### Credential custody
 

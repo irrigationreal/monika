@@ -104,7 +104,9 @@ packages/
   count, and expandable bounded history. The endpoint and errors are server-authorized and unavailable to non-admins;
   polling runs only while unsettled dispatch work exists and is completion-scheduled/visibility-aware. The latest-item
   pager control targets the active response placeholder while a reply is in progress, including its tentative next page,
-  and otherwise retains the canonical numbered permalink for the latest settled post. Explicit delayed `follow_up`
+  and otherwise retains the canonical numbered permalink for the latest settled post.
+  Admin Trace distinguishes a running background wait from an ended wait; neither establishes task completion.
+  Explicit delayed `follow_up`
   subagent continuations render beneath their origin with a **Follow-up** badge; `awaited` work stays part of the
   claiming parent synthesis and `silent` work creates no public continuation.
 - Completed `mermaid` fences render all built-in Mermaid diagram types in an isolated, website-themed sandbox with
