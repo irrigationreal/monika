@@ -793,7 +793,8 @@ for (const file of fs.readdirSync('/opt/pi-subagents/agents')) {
 const terraProfiles = new Set(['scout.md', 'researcher.md', 'context-builder.md']);
 for (const file of fs.readdirSync('/app/.pi/agent/agents').filter((name) => name.endsWith('.md'))) {
   const source = fs.readFileSync(`/app/.pi/agent/agents/${file}`, 'utf8');
-  const expected = terraProfiles.has(file) ? 'codex/gpt-5.6-terra' : 'codex/gpt-5.6-sol';
+  const expected = terraProfiles.has(file) ? 'codex/gpt-6.1-terra'
+    : ['planner.md', 'worker.md'].includes(file) ? 'codex/gpt-6.1-sol' : 'codex/gpt-6.3-astra';
   if (!source.includes(`model: ${expected}`)) throw new Error(`${file} does not use ${expected}`);
 }
 const monikaProfile = fs.readFileSync('/app/.pi/agent/agents/monika-delegate.md', 'utf8');
@@ -1164,7 +1165,7 @@ docker exec -i "$CONTAINER_NAME" node - <<'NODE_PI_PACKAGE_RECREATION'
 const fs = require('node:fs');
 const path = require('node:path');
 const settings = JSON.parse(fs.readFileSync('/app/.pi/agent/settings.json', 'utf8'));
-if (settings.defaultModel !== 'gpt-5.6-sol') throw new Error('image-owned settings defaults were not restored');
+if (settings.defaultModel !== 'gpt-6.3-astra') throw new Error('image-owned settings defaults were not restored');
 const packageEntry = settings.packages.find((entry) => {
   const source = typeof entry === 'string' ? entry : entry?.source;
   return typeof source === 'string' && path.resolve('/app/.pi/agent', source) === '/data/pi-package-smoke';

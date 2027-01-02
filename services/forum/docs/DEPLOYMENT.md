@@ -36,7 +36,7 @@ Configure these through root `.env`, the host shell, or ignored Compose as neede
 ```env
 CODEX_FORUM_BASE_URL=https://forum.example.com
 CODEX_FORUM_AGENT_BACKEND=monika-pi
-CODEX_FORUM_AGENT_MODEL=codex/gpt-5.6-sol
+CODEX_FORUM_AGENT_MODEL=codex/gpt-6.3-astra
 CODEX_FORUM_PASSWORD_LOGIN_ENABLED=1
 CODEX_FORUM_REGISTRATION_MODE=disabled
 CODEX_FORUM_WEBAUTHN_RP_NAME=Monika Forum

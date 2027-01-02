@@ -282,6 +282,19 @@ normal pull request; never generate that policy automatically from the private
 catalog. Explicit model pins in `config/agents/` are likewise deliberate routing
 choices and do not change merely because the pool advertises a newer family.
 
+The Pi default and Forum fallback are **`codex/gpt-6.3-astra` at medium
+thinking**. For existing installations check both `CODEX_FORUM_AGENT_MODEL` in
+`.env` and the fallback in your local `compose.yaml`; copying the example once
+does not track later changes. Explicit selections still take precedence. Keep
+`gpt-6.3-astra`, `gpt-6.1-sol` and `gpt-6.1-terra` available under `codex`
+in the private catalog for the [child profiles](subagents.md#model-defaults).
+The standard Astra route is not a 1M alias. For long sessions the selector
+still includes `codex/gpt-6.1-sol[1m]` and `codex/gpt-5.6-sol[1m]`.
+
+Pi cost estimates use the private catalog, not the model selector. Check input,
+cache read, output and applicable cache write rates against [OpenAI pricing](https://developers.openai.com/api/docs/pricing/)
+and the individual model pages. These USD estimates are not [Codex subscription credits](https://developers.openai.com/codex/pricing/).
+
 #### Candidate acceptance canary
 
 A catalog entry is not accepted because `pi --list-models` can parse it. Before
@@ -315,8 +328,7 @@ GPT-6.1 Sol (`codex/gpt-6.1-sol` and `codex/gpt-6.1-sol[1m]`) and
 `grok/grok-4.7-build-fast` passed isolated text and read-tool-result canaries
 with the then-deployed Pi 0.87.1 image at medium thinking and are included in
 `enabledModels`. Both routes reject the reasoning value sent by Pi when
-thinking is off; use medium thinking for these models. The default remains
-GPT-5.6 Sol, and subagent model assignments are unchanged.
+thinking is off; use a supported reasoning level instead.
 
 The pool advertises Grok Build Fast with a 500k context window and a 1M output
 limit. Those are upstream metadata, not independently verified limits; the
@@ -366,8 +378,7 @@ isolated fixed pool with Pi 0.87.1; that historical result is distinct from
 current live availability. The shared Messages bridge's historical-thinking
 omission remains a separate upstream limitation.
 
-Defaults and subagent assignments remain unchanged. The private deployment
-catalog adds only these six entries while preserving existing providers,
+The private deployment catalog added only those six entries, preserving providers,
 credentials, and Antigravity configuration; it is not a wholesale import of
 the generated pool catalog.
 
@@ -388,14 +399,10 @@ This refresh adds a deliberately small set of current, general-purpose routes to
 - `kimi/k3.1-pro` and `kimi/k3.1-pro-highspeed`; and
 - `zai/glm-5.4`.
 
-The existing `gpt-5.6-sol` default and subagent assignments remain unchanged.
-`gpt-6.2-sol` is the eventual default candidate, but it is not promoted until
-its text and tool-result canaries pass in the deployed Pi version. Astra remains
-a deliberate high-end choice, not a default. The 1M Astra routes,
-`gpt-reserve`, and `codex-auto-review` are intentionally excluded because they
-are expensive or special-purpose.
+This review did not add a 1M variant of GPT-6.3 Astra, `gpt-reserve`, or
+`codex-auto-review`. The older GPT-6 Astra 1M route is a distinct model.
 
-The catalog currently reports zero available Antigravity, Claude, Mistral, and
+At review time the catalog reported zero available Antigravity, Claude, Mistral, and
 Mistral Vibe routes. New Gemini 4 and Claude entries are therefore not enabled.
 MiniMax M4, SubQ, and the large OpenCode Go expansion are also deferred. The
 M4 catalog entry currently routes to an OpenCode Go backend that rejects it, and

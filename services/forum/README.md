@@ -390,7 +390,7 @@ Key env vars (see `packages/server/src/runtimeConfig.ts` for the full list):
 | `CODEX_FORUM_SEARCH_ACCESS`                | Search access when enabled: `public` or `members`                                                                                | `public`                         |
 | `MONIKA_AGENTD_BASE_URL`                   | Internal Monika agentd URL                                                                                                         | unset                            |
 | `CODEX_FORUM_AGENT_BACKEND`                | Agent backend selector; Monika deployment uses `monika-pi`                                                                         | unset                            |
-| `CODEX_FORUM_AGENT_MODEL`                  | Default Pi model                                                                                                                   | `codex/gpt-5.6-sol`              |
+| `CODEX_FORUM_AGENT_MODEL`                  | Default Pi model                                                                                                                   | `codex/gpt-6.3-astra`              |
 | `CODEX_FORUM_ECHS_BASE_URL`                | Legacy/generic ECHS compatibility backend; not used by the Monika deployment                                                       | unset                            |
 
 `CODEX_FORUM_SEARCH_ACCESS=members` fails startup if authentication is disabled; this prevents a deployment from advertising
