@@ -132,6 +132,12 @@ starts on first send. `/chat/:chatId` resumes an exchange; old `/talk` links
 redirect. Member rooms remain at `/rooms` and `/rooms/:roomId`; unmatched old
 chat IDs are checked against visible rooms. The room API has not moved.
 
+On a new `/chat` page, the faint signal pulses once when a valid send begins.
+It acknowledges the attempt, not delivery. The signal stays still until send,
+skips animation with reduced motion, and is omitted on short screens and in
+the home composer. Sending does not publish a forum post; use **Create thread**
+to publish the exchange.
+
 Use **Recent** on small screens or the sidebar on desktop. On desktop Enter
 sends by default; Shift+Enter inserts a newline. On touch devices use Send.
 Ctrl/Cmd+Enter also sends. The model menu holds device-local, per-user model,

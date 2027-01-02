@@ -206,7 +206,10 @@ watch(
       <button v-if="draft.manual && !fixed" type="button" :disabled="draft.locked" @click="draft.manual = ''">
         Use automatic
       </button>
-      <span class="retention">Temporary history · Memory stays on</span>
+      <span class="retention"
+        ><template v-if="!compact && !fixed">Not posted until you create a thread · </template>Temporary history ·
+        Memory stays on</span
+      >
     </div>
     <dialog ref="settings" aria-label="Chat settings" closedby="any">
       <h3>Chat settings</h3>
