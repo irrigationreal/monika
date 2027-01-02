@@ -15,6 +15,25 @@ The 0.89.1 migration inventory and validation matrix are documented in
 SSH transport details live in [`config/extensions/SSH.md`](../config/extensions/SSH.md),
 and deployment repair procedures live in [`redeployment.md`](redeployment.md).
 
+## Model defaults
+
+The eight Monika profiles pin their own models independently of the parent.
+Changing the topic model does not change these pins. An explicit launch model
+can override them.
+
+| Profiles | Codex model | Thinking |
+| --- | --- | --- |
+| scout | `gpt-6.1-terra` | low |
+| researcher, context-builder | `gpt-6.1-terra` | medium |
+| planner, worker | `gpt-6.1-sol` | high |
+| reviewer, oracle, monika-delegate | `gpt-6.3-astra` | high |
+
+Both child context extensions request compaction at turn end when reported
+context use reaches 75%. They rearm below that threshold or on error. This is
+independent of the Forum topic toggle and Pi's global auto-compaction setting;
+it does not configure unrelated built-in agents or external CLIs. When exact
+wording matters after compaction, reread the source rather than quoting a summary.
+
 ## Discretionary delegation
 
 Monika may initiate useful work such as independent review or a bounded fix

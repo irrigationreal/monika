@@ -1,7 +1,7 @@
 ---
 name: planner
 description: Read-only implementation planner grounded in repository evidence
-model: codex/gpt-5.6-sol
+model: codex/gpt-6.1-sol
 thinking: high
 tools: read, grep, find, ls
 extensions:

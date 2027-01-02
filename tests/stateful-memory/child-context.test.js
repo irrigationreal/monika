@@ -158,25 +158,31 @@ test("read-only recall executes only bounded search and show operations", async 
   assert.deepEqual(harness.tools.sort(), READONLY_MEMORY_TOOLS);
 });
 
-test("children restore bounded auto compaction without persistence hooks", () => {
-  const harness = extensionHarness(monikaExtension);
-  const requests = [];
-  harness.handlers.get("turn_end")({}, {
-    getContextUsage: () => ({ percent: 76 }),
-    compact: (options) => requests.push(options),
+for (const [name, extension, task] of [
+  ["specialist", specialistExtension, /specialist task/],
+  ["Monika", monikaExtension, /delegated task/],
+]) {
+  test(name + " children request compaction once per excursion to 75%", () => {
+    const harness = extensionHarness(extension);
+    const requests = [];
+    const turn = (percent) => harness.handlers.get("turn_end")({}, {
+      getContextUsage: () => ({ percent }),
+      compact: (options) => requests.push(options),
+    });
+    turn(74);
+    assert.equal(requests.length, 0);
+    turn(75);
+    turn(76);
+    assert.equal(requests.length, 1);
+    assert.match(requests[0].customInstructions, task);
+    turn(20);
+    turn(76);
+    assert.equal(requests.length, 2);
+    requests[1].onError();
+    turn(77);
+    assert.equal(requests.length, 3);
   });
-  assert.equal(requests.length, 1);
-  assert.match(requests[0].customInstructions, /delegated task/);
-  harness.handlers.get("turn_end")({}, {
-    getContextUsage: () => ({ percent: 20 }),
-    compact: (options) => requests.push(options),
-  });
-  harness.handlers.get("turn_end")({}, {
-    getContextUsage: () => ({ percent: 76 }),
-    compact: (options) => requests.push(options),
-  });
-  assert.equal(requests.length, 2);
-});
+}
 
 test("parent delegation guidance selects roles, modes, identity, and memory boundaries", () => {
   const harness = extensionHarness(subagentGuidance);
@@ -213,8 +219,8 @@ test("agent profiles explicitly isolate extensions, memory files, memory tools, 
       assert.doesNotMatch(raw, new RegExp(`(?:^|[,\\s])${forbidden.replace(".", "\\.")}(?:$|[,\\s])`, "m"), `${file}: ${forbidden}`);
     }
     const expectedModel = ["scout.md", "researcher.md", "context-builder.md"].includes(file)
-      ? "codex/gpt-5.6-terra"
-      : "codex/gpt-5.6-sol";
+      ? "codex/gpt-6.1-terra"
+      : ["planner.md", "worker.md"].includes(file) ? "codex/gpt-6.1-sol" : "codex/gpt-6.3-astra";
     assert.equal(frontmatter.get("model"), expectedModel, file);
     if (file !== "monika-delegate.md") {
       for (const tool of READONLY_MEMORY_TOOLS) assert.doesNotMatch(raw, new RegExp(`(?:^|[,\\s])${tool}(?:$|[,\\s])`, "m"), `${file}: ${tool}`);

@@ -1,7 +1,7 @@
 ---
 name: monika-delegate
 description: Identity-bearing Monika continuation for authored judgment, creativity, voice, and synthesis
-model: codex/gpt-5.6-sol
+model: codex/gpt-6.3-astra
 thinking: high
 tools: read, grep, find, ls, bash, edit, write, web_search, recall, recall_session
 extensions: /app/.pi/agent/extensions/web-search.ts
