@@ -126,11 +126,40 @@ text. Forum presentation behavior is documented beside the component in
 
 ## Temporary Monika Chat
 
-Signed-in members can start an exchange from the home composer or `/talk`.
-This is distinct from the member chat rooms at `/chat`. Before first send,
-the browser scores the draft locally against accessible forum names and aliases
-and shows the proposed context. Ties fall back to General, then Chat, or
-require selection. A manual selection sticks. The context is fixed on send:
+Start from the signed-in home composer or bookmark `/chat`. Open chat expands
+an unsent message, including its file and manual selection. A session only
+starts on first send. `/chat/:chatId` resumes an exchange; old `/talk` links
+redirect. Member rooms remain at `/rooms` and `/rooms/:roomId`; unmatched old
+chat IDs are checked against visible rooms. The room API has not moved.
+
+Use **Recent** on small screens or the sidebar on desktop. On desktop Enter
+sends by default; Shift+Enter inserts a newline. On touch devices use Send.
+Ctrl/Cmd+Enter also sends. The model menu holds device-local, per-user model,
+thinking and keyboard preferences. Unsent text and a single selected file
+(picker, drop or paste) stay in tab memory across in-app navigation, not
+reload or logout. While a reply is active, Send becomes Steer.
+
+### Configuring chat context
+
+In **Admin → Forums**, create or edit a forum and use the Monika Chat fields.
+**Upgrade:** no installation vocabulary or default is seeded. Select one
+fallback forum for the site and enter project aliases (commas or newlines,
+up to 200 terms of 100 characters each). Selecting a new default replaces the
+old one atomically. Use the local test field to preview unsaved edits against
+active forums. Terms are visible to eligible users; do not enter secrets.
+Disabling automatic matching excludes the forum name and aliases, not manual
+selection or an explicitly chosen fallback. Reload open composers after edits.
+
+The list response includes policies only for active, visible forums where
+the user can create topics. Drafts are scored locally against full names and
+terms as Unicode word sequences, ignoring case and punctuation. Longest phrases
+win at a position. Distinct words score two points and phrases three; a lead
+of at least two is required. Otherwise the accessible site default applies,
+or manual selection is required. The status line explains the result. Manual
+selection sticks until **Use automatic**. If submitting before the indicator
+settles changes the proposed destination, review and send again.
+
+The context is fixed on send:
 it selects the forum's working directory (including applicable `AGENTS.md`),
 pre-prompt and eventual destination. Forums without a cwd use a neutral working
 directory. **The selected forum does not receive the exchange yet.**

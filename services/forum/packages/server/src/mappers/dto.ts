@@ -1,4 +1,6 @@
 import type {
+  AdminForumDto,
+  ChatContextOption,
   AttachmentDto,
   AuthIdentityDto,
   ChatCategoryDto,
@@ -213,6 +215,37 @@ export function mapTopicToDto(topic: TopicReadModel): TopicDto {
   if (topic.lastPostAt !== undefined) dto.lastPostAt = topic.lastPostAt;
   return dto;
 }
+
+export function mapChatContextOption(
+  forum: import('../db').ForumRow,
+  chatContext: ChatContextOption['chatContext']
+): ChatContextOption {
+  return { id: forum.id, name: forum.name, visibility: forum.visibility, chatContext };
+}
+
+export function mapAdminForumToDto(
+  forum: import('../db').ForumRow,
+  topicCount: number,
+  chatContext: ChatContextOption['chatContext']
+): AdminForumDto {
+  return {
+    id: forum.id,
+    parentForumId: forum.parent_forum_id,
+    category: forum.category,
+    name: forum.name,
+    description: forum.description,
+    cwd: forum.cwd,
+    prePrompt: forum.pre_prompt,
+    chatContext,
+    status: forum.status as AdminForumDto['status'],
+    visibility: forum.visibility as AdminForumDto['visibility'],
+    archivedAt: forum.archived_at,
+    topicCount,
+    createdAt: forum.created_at,
+    updatedAt: forum.updated_at,
+  };
+}
+
 
 export function mapForumToDto(forum: ForumReadModel): ForumDto {
   return {

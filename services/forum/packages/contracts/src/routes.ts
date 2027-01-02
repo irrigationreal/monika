@@ -1,3 +1,4 @@
+import { ChatContextPolicySchema } from './temporaryChat';
 import { extendZodWithOpenApi } from '@asteasolutions/zod-to-openapi';
 import { z } from 'zod';
 
@@ -306,6 +307,7 @@ const adminForumCreateSchema = z.object({
   name: z.string(),
   description: z.string().optional().nullable(),
   cwd: z.string().optional().nullable(),
+  chatContext: ChatContextPolicySchema.optional(),
   prePrompt: z.string().optional().nullable(),
   parentForumId: z.string().optional().nullable(),
   category: z.string().optional().nullable(),
@@ -317,6 +319,7 @@ const adminForumUpdateSchema = z.object({
   name: z.string().optional(),
   description: z.string().optional().nullable(),
   cwd: z.string().optional().nullable(),
+  chatContext: ChatContextPolicySchema.optional(),
   prePrompt: z.string().optional().nullable(),
   parentForumId: z.string().optional().nullable(),
   category: z.string().optional().nullable(),

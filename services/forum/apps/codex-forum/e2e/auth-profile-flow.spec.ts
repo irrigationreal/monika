@@ -483,7 +483,6 @@ test.describe('Auth registration and profile flows', () => {
     await expect(page.locator('.vb-nav-items a')).toHaveText([
       'Forum Home',
       'Monika Chat',
-      'Chat',
       'Developers',
       'API Docs',
     ]);
@@ -831,7 +830,26 @@ test('member starts a temporary chat on home and reviews the proposed promotion'
   let chat: Record<string, unknown> | undefined;
   await page.route('**/api/temporary-chat', (route) => {
     const body = route.request().postDataJSON();
-    if (body.action === 'list') return route.fulfill({ json: { chats: chat ? [chat] : [] } });
+    if (body.action === 'list')
+      return route.fulfill({
+        json: {
+          chats: chat ? [chat] : [],
+          contexts: [
+            {
+              id: 'general',
+              name: 'General',
+              visibility: 'members',
+              chatContext: { enabled: true, terms: [], fallback: true },
+            },
+            {
+              id: 'garden',
+              name: 'Garden',
+              visibility: 'members',
+              chatContext: { enabled: true, terms: ['rose'], fallback: false },
+            },
+          ],
+        },
+      });
     if (body.action === 'title') return route.fulfill({ json: { title: 'A small question' } });
     if (body.action === 'create')
       chat = {
@@ -854,9 +872,40 @@ test('member starts a temporary chat on home and reviews the proposed promotion'
   await page.locator('.vb-modal input[type="text"]').fill('chat-user');
   await page.locator('.vb-modal input[type="password"]').fill('sharedpass');
   await page.locator('.vb-modal .vb-btn', { hasText: 'Log In' }).click();
-  await page.getByLabel('Message Monika').fill('A small question');
+  const box = page.getByLabel('Message Monika');
+  const context = page.getByLabel('Working context');
+  await expect(context).toHaveValue('general');
+  await box.evaluate((el) => {
+    const field = el as HTMLTextAreaElement;
+    field.value = 'rose';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }));
+  });
+  await expect(context).toHaveValue('garden');
+  await expect(page.locator('.chat-meta')).toContainText('Review');
+  expect(chat).toBeUndefined();
+  await context.selectOption('general');
+  await expect(page.locator('.chat-meta')).toContainText('Selected manually');
+  await page.getByRole('link', { name: 'Open chat' }).click();
+  await expect(page).toHaveURL('/chat');
+  await expect(box).toHaveValue('rose');
+  await expect(context).toHaveValue('general');
+  await page.getByText('Use automatic').click();
+  await expect(context).toHaveValue('garden');
+  await box.fill('A small question');
+  await expect(context).toHaveValue('general');
+  await page.setViewportSize({ width: 375, height: 720 });
+  await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeInViewport();
+
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByRole('log')).toContainText('A small answer');
+  await expect(page).toHaveURL(/\/chat\/.+/);
+  await expect(page.getByRole('log')).toBeInViewport();
+  await page.getByRole('button', { name: 'Recent', exact: true }).click();
+  await expect(page.getByRole('dialog')).toContainText('A small question');
+  await page.keyboard.press('Escape');
+
+  await page.setViewportSize({ width: 1200, height: 720 });
   await page.getByRole('button', { name: 'Turn into forum thread' }).click();
   await expect(page.getByLabel('Thread title')).toHaveValue('A small question');
   await expect(page.locator('.talk')).toContainText('General (members)');

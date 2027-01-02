@@ -1,3 +1,4 @@
+import { ChatContextPolicySchema } from './temporaryChat';
 import { z } from 'zod';
 
 import {
@@ -600,6 +601,7 @@ export const AdminForumDtoSchema: z.ZodType<AdminForumDto> = z.object({
   name: z.string(),
   description: nullableString,
   cwd: nullableString,
+  chatContext: ChatContextPolicySchema.optional(),
   prePrompt: nullableString,
   status: ForumStatusSchema.optional(),
   visibility: ForumVisibilitySchema,
@@ -1892,6 +1894,7 @@ export const AdminCreateForumRequestSchema: z.ZodType<AdminCreateForumRequest> =
   name: z.string({ error: requiredError('name is required') }).trim().min(1, 'name is required'),
   description: optionalNullableString,
   cwd: optionalNullableString,
+  chatContext: ChatContextPolicySchema.optional(),
   prePrompt: optionalNullableString,
   parentForumId: optionalNullableString,
   category: optionalNullableString,
@@ -1903,6 +1906,7 @@ export const AdminUpdateForumRequestSchema: z.ZodType<AdminUpdateForumRequest> =
   name: z.string().optional(),
   description: optionalNullableString,
   cwd: optionalNullableString,
+  chatContext: ChatContextPolicySchema.optional(),
   prePrompt: optionalNullableString,
   parentForumId: optionalNullableString,
   category: optionalNullableString,

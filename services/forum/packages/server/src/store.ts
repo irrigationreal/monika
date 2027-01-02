@@ -691,6 +691,22 @@ export class ForumStore {
     return row ?? null;
   }
 
+  getChatContext(id: string): import('@irrigationreal/codex-forum-core').ChatContextPolicy {
+    const row = this.db.prepare('select * from forum_chat_context where forum_id=?').get(id) as
+      { enabled: number; terms_json: string; fallback: number } | undefined;
+    return row
+      ? { enabled: !!row.enabled, terms: JSON.parse(row.terms_json), fallback: !!row.fallback }
+      : { enabled: true, terms: [], fallback: false };
+  }
+  setChatContext(id: string, policy: import('@irrigationreal/codex-forum-core').ChatContextPolicy): void {
+    this.runInTransaction(() => {
+      if (policy.fallback) this.db.prepare('update forum_chat_context set fallback=0 where fallback=1').run();
+      this.db
+        .prepare('insert or replace into forum_chat_context(forum_id,enabled,terms_json,fallback) values(?,?,?,?)')
+        .run(id, +policy.enabled, JSON.stringify(policy.terms), +policy.fallback);
+    });
+  }
+
   createForum(
     name: string,
     description?: string | null,

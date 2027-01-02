@@ -136,7 +136,7 @@ Monika/
   ownership, trust boundaries, and non-goals
 - [Deployment](docs/deployment.md) — production images, local builds, persistent
   state, secrets, signing, host launcher, and AgentLogs
-- [Temporary Monika Chat](docs/forum.md#temporary-monika-chat) — start on the home page or `/talk`, then optionally turn the exchange into a durable thread.
+- [Temporary Monika Chat](docs/forum.md#temporary-monika-chat) — start on the home page or `/chat`, then optionally turn the exchange into a durable thread.
 - [Forum integration](docs/forum.md) — canonical-session projection and the
   forum↔agentd contract
 - [Subagents](docs/subagents.md) — specialist roles, identity boundaries, durable

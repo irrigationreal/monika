@@ -270,6 +270,7 @@ export interface AdminCreateForumRequest {
   name: string;
   description?: string | null;
   cwd?: string | null;
+  chatContext?: import('@irrigationreal/codex-forum-core').ChatContextPolicy;
   prePrompt?: string | null;
   parentForumId?: string | null;
   category?: string | null;
@@ -281,6 +282,7 @@ export interface AdminUpdateForumRequest {
   name?: string;
   description?: string | null;
   cwd?: string | null;
+  chatContext?: import('@irrigationreal/codex-forum-core').ChatContextPolicy;
   prePrompt?: string | null;
   parentForumId?: string | null;
   category?: string | null;
